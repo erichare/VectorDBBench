@@ -171,6 +171,16 @@ class MultiProcessingSearchRunner:
         log.debug(f"MultiProcessingSearchRunner get multiprocessing start method: {mp_start_method}")
         return mp.get_context(mp_start_method)
 
+    @staticmethod
+    def _latency_stats(latencies: list[float]) -> tuple[float, float, float]:
+        if not latencies:
+            return 0.0, 0.0, 0.0
+        return (
+            float(np.percentile(latencies, 99)),
+            float(np.percentile(latencies, 95)),
+            float(np.mean(latencies)),
+        )
+
     def _run_all_concurrencies_mem_efficient(self):
         max_qps = 0
         conc_num_list = []
@@ -198,9 +208,13 @@ class MultiProcessingSearchRunner:
                         start = time.perf_counter()
                         all_count = sum([r.result()[0] for r in future_iter])
                         latencies = sum([r.result()[2] for r in future_iter], start=[])
-                        latency_p99 = np.percentile(latencies, 99)
-                        latency_p95 = np.percentile(latencies, 95)
-                        latency_avg = np.mean(latencies)
+                        latency_p99, latency_p95, latency_avg = self._latency_stats(latencies)
+                        if not latencies:
+                            log.warning(
+                                "No successful searches at concurrency %s; "
+                                "recording zero QPS and zero latency statistics",
+                                conc,
+                            )
                         cost = time.perf_counter() - start
 
                         qps = round(all_count / cost, 4)

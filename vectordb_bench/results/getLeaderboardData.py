@@ -7,7 +7,7 @@ from vectordb_bench import config
 from vectordb_bench.backend.cases import CaseType
 from vectordb_bench.backend.clients import DB
 from vectordb_bench.frontend.config.dbPrices import DB_DBLABEL_TO_PRICE
-from vectordb_bench.interface import benchMarkRunner
+from vectordb_bench.interface import benchmark_runner
 from vectordb_bench.models import ResultLabel, TestResult
 
 task_label_to_code = {
@@ -25,7 +25,7 @@ def format_time(ts: float) -> str:
 
 
 def main():
-    all_results: list[TestResult] = benchMarkRunner.get_results()
+    all_results: list[TestResult] = benchmark_runner.get_results()
 
     if all_results is not None:
         data = [

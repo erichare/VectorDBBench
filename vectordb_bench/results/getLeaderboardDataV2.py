@@ -4,14 +4,14 @@ import pathlib
 
 from vectordb_bench import config
 from vectordb_bench.backend.cases import CaseType, StreamingPerformanceCase
-from vectordb_bench.interface import BenchMarkRunner
+from vectordb_bench.interface import benchmark_runner
 from vectordb_bench.models import CaseResult
 
 logging.basicConfig(level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s")
 
 
 def get_standard_2025_results() -> list[CaseResult]:
-    all_results = BenchMarkRunner.get_results()
+    all_results = benchmark_runner.get_results()
     standard_2025_case_results = []
     for result in all_results:
         if result.task_label == "standard_2025":
