@@ -55,6 +55,8 @@ test = [
 restful         = [ "flask" ]
 qdrant          = [ "qdrant-client" ]
 pinecone        = [ "pinecone" ]
+astra           = [ "astrapy>=2.3,<3" ]
+astra-cql       = [ "cassandra-driver>=3.30,<4" ]
 weaviate        = [ "weaviate-client" ]
 elastic         = [ "elasticsearch" ]
 # For elastic and aliyun_elasticsearch

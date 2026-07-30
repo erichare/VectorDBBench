@@ -339,6 +339,7 @@ class CaseRunner(BaseModel):
             if drop_old:
                 if TaskStage.LOAD in self.config.stages:
                     count, load_dur = self._load_data()
+                    self.db.record_completed_insert_count(count)
                     build_dur = self._optimize()
                     m.inserted_count = count
                     m.insert_duration = round(load_dur, 4)
