@@ -1,0 +1,6 @@
+astrapy>=2.3,<3
+cassandra-driver>=3.30,<4
+matplotlib>=3.9,<4
+numpy>=2.0,<3
+pyarrow>=17,<24
+pytest>=8,<10

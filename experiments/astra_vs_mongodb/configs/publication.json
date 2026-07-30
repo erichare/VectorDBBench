@@ -1,0 +1,14 @@
+{
+  "profile": "publication",
+  "dataset": "VectorDBBench OpenAI Large",
+  "vector_count": 5000000,
+  "dimensions": [1536],
+  "metric": "cosine",
+  "query_count": 50,
+  "limits": [10, 100],
+  "concurrency": [1, 10, 100],
+  "filter_percent": 3,
+  "requests_per_scenario": 100,
+  "minimum_repetitions": 3,
+  "required_client_location": "AWS region matching the Astra DB deployment"
+}
