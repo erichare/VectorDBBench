@@ -25,6 +25,8 @@ class DB(Enum):
     Milvus = "Milvus"
     ZillizCloud = "ZillizCloud"
     Pinecone = "Pinecone"
+    AstraDB = "AstraDB-DataAPI-Collections"
+    AstraDBCQL = "AstraDB-CQL-SAI"
     ElasticCloud = "ElasticCloud"
     QdrantCloud = "QdrantCloud"
     QdrantLocal = "QdrantLocal"
@@ -83,6 +85,20 @@ class DB(Enum):
             from .pinecone.pinecone import Pinecone
 
             return Pinecone
+
+        if self == DB.AstraDB:
+            import astrapy  # noqa: F401
+
+            from .astra_db.astra_db import AstraDB
+
+            return AstraDB
+
+        if self == DB.AstraDBCQL:
+            import cassandra  # noqa: F401
+
+            from .astra_db_cql.astra_db_cql import AstraDBCQL
+
+            return AstraDBCQL
 
         if self == DB.ElasticCloud:
             from .elastic_cloud.elastic_cloud import ElasticCloud
@@ -302,6 +318,16 @@ class DB(Enum):
 
             return PineconeConfig
 
+        if self == DB.AstraDB:
+            from .astra_db.config import AstraDBConfig
+
+            return AstraDBConfig
+
+        if self == DB.AstraDBCQL:
+            from .astra_db_cql.config import AstraDBCQLConfig
+
+            return AstraDBCQLConfig
+
         if self == DB.ElasticCloud:
             from .elastic_cloud.config import ElasticCloudConfig
 
@@ -519,6 +545,16 @@ class DB(Enum):
             from .zilliz_cloud.config import AutoIndexConfig
 
             return AutoIndexConfig
+
+        if self == DB.AstraDB:
+            from .astra_db.config import AstraDBIndexConfig
+
+            return AstraDBIndexConfig
+
+        if self == DB.AstraDBCQL:
+            from .astra_db_cql.config import AstraDBCQLIndexConfig
+
+            return AstraDBCQLIndexConfig
 
         if self == DB.ElasticCloud:
             if index_type == IndexType.FTS:

@@ -44,6 +44,8 @@ All the database client supported
 | pymilvus, zilliz_cloud (*default*)     | `pip install vectordb-bench`                |
 | qdrant                   | `pip install vectordb-bench[qdrant]`        |
 | pinecone                 | `pip install vectordb-bench[pinecone]`      |
+| Astra DB Data API collections | `pip install 'vectordb-bench[astra]'`  |
+| Astra DB CQL/SAI         | `pip install 'vectordb-bench[astra-cql]'`   |
 | weaviate                 | `pip install vectordb-bench[weaviate]`      |
 | elastic, aliyun_elasticsearch| `pip install vectordb-bench[elastic]`       |
 | pgvector, pgvectorscale, pgdiskann, alloydb, vectorchord | `pip install vectordb-bench[pgvector]`      |
@@ -106,6 +108,109 @@ Use `--note` or `--note-file` to preserve deployment, resource, client, network,
 vectordbbench zillizautoindex \
   --note-file ./run-context.json \
   <other options>
+```
+
+### Run Astra DB from the command line
+
+Astra DB has two separately labeled benchmark clients:
+
+- **AstraDB-CQL-SAI** is the primary native-protocol path. It uses the Apache Cassandra Python driver, a Secure Connect
+  Bundle, a typed CQL table, and Storage-Attached Indexing (SAI).
+- **AstraDB-DataAPI-Collections** is the secondary document path. It uses AstraPy and a Serverless vector collection.
+
+Results from the two clients are never combined. Both use caller-provided embeddings and support standard vector
+search, numeric and label filters, ID/scalar-label/vector payload profiles, cloud insert readiness, cold-latency
+search, and tenant-filter multi-tenancy. Neither client uses Vectorize or advertises lexical, full-text, or hybrid
+search.
+
+#### Native CQL and SAI
+
+Install the CQL client and provide the application token and Secure Connect Bundle:
+
+```shell
+pip install 'vectordb-bench[astra-cql]'
+
+export ASTRA_DB_APPLICATION_TOKEN='AstraCS:...'
+export ASTRA_DB_SECURE_CONNECT_BUNDLE='/path/to/secure-connect-database.zip'
+
+vectordbbench astradb-cql \
+  --secure-connect-bundle "$ASTRA_DB_SECURE_CONNECT_BUNDLE" \
+  --token "$ASTRA_DB_APPLICATION_TOKEN" \
+  --keyspace default_keyspace \
+  --table-name vdbbench_test \
+  --case-type Performance1536D50K \
+  --note 'Astra DB Serverless; native CQL and SAI; caller-provided embeddings'
+```
+
+`--drop-old` drops the named CQL table when it exists and recreates it with `id`, `meta`, `label`, `tenant`, and
+`embedding vector<float, D>` columns. It creates SAI indexes for the vector and three filter columns. Use a disposable
+benchmark table name because this operation destroys that table's existing rows. With `--skip-drop-old`, the table
+must already have the expected dimension, metric, column types, and SAI indexes.
+
+CQL inserts use prepared statements and bounded driver concurrency. Searches use prepared
+`ORDER BY embedding ANN OF ... LIMIT ...` statements and combine numeric, label, and tenant predicates through SAI.
+
+#### Data API collections
+
+Install the Data API client and provide the endpoint and application token:
+
+```shell
+pip install 'vectordb-bench[astra]'
+
+export ASTRA_DB_API_ENDPOINT='https://<database-id>-<region>.apps.astra.datastax.com'
+export ASTRA_DB_APPLICATION_TOKEN='AstraCS:...'
+
+vectordbbench astradb \
+  --api-endpoint "$ASTRA_DB_API_ENDPOINT" \
+  --token "$ASTRA_DB_APPLICATION_TOKEN" \
+  --keyspace default_keyspace \
+  --collection-name vdbbench_test \
+  --case-type Performance1536D50K \
+  --note 'Astra DB Serverless; caller-provided embeddings'
+```
+
+`--drop-old` drops the named collection when it exists, then recreates it with the dataset dimension and metric. Use a
+disposable benchmark collection name: this operation destroys that collection's existing documents. With
+`--skip-drop-old`, the collection must already exist with a compatible vector dimension, metric, and indexes for
+`meta`, `label`, and `tenant`.
+
+Astra stores all tenants in one collection and adds an indexed `tenant` property to each document. Collection-per-tenant
+layouts are intentionally not used because of
+[Astra collection limits](https://docs.datastax.com/en/astra-db-serverless/api-reference/dataapi-limits.html). Insert
+requests are split into Astra-compatible 100-document transactions, while `--insert-concurrency` controls the AstraPy
+request concurrency.
+
+Cold-latency runs are search-only and require a preloaded collection:
+
+```shell
+vectordbbench astradb \
+  --api-endpoint "$ASTRA_DB_API_ENDPOINT" \
+  --token "$ASTRA_DB_APPLICATION_TOKEN" \
+  --collection-name vdbbench_test \
+  --case-type CloudColdLatencyCase \
+  --skip-drop-old --skip-load \
+  --note 'idle_interval=8h; region=us-east-2; client_region=us-west-2'
+```
+
+Leave the target idle for the intended interval before starting a cold run, and record that interval in `--note` or
+`--note-file`. Result JSON uses either the `AstraDB-CQL-SAI` or `AstraDB-DataAPI-Collections` identity. Both are
+recognized by the built-in result and leaderboard chart path with separate colors and a shared Astra icon. This
+repository change does not include or publish an Astra score; internal results can be reviewed and promoted
+separately.
+
+The live smoke tests are opt-in and create unique disposable targets:
+
+```shell
+ASTRA_DB_API_ENDPOINT="$ASTRA_DB_API_ENDPOINT" \
+ASTRA_DB_APPLICATION_TOKEN="$ASTRA_DB_APPLICATION_TOKEN" \
+ASTRA_DB_KEYSPACE=default_keyspace \
+pytest -m integration tests/test_astra_db.py
+
+ASTRA_DB_CQL_SECURE_CONNECT_BUNDLE="$ASTRA_DB_SECURE_CONNECT_BUNDLE" \
+ASTRA_DB_APPLICATION_TOKEN="$ASTRA_DB_APPLICATION_TOKEN" \
+ASTRA_DB_KEYSPACE=default_keyspace \
+ASTRA_DB_CQL_SMOKE_TABLE=vdbbench_astra_cql_smoke \
+pytest -m integration tests/test_astra_db_cql.py
 ```
 
 ```text
@@ -931,7 +1036,7 @@ Now we can only run one task at the same time.
 ### Code Structure
 ![image](https://github.com/zilliztech/VectorDBBench/assets/105927039/8c06512e-5419-4381-b084-9c93aed59639)
 ### Client
-Our client module is designed with flexibility and extensibility in mind, aiming to integrate APIs from different systems seamlessly. As of now, it supports Milvus, Zilliz Cloud, Elastic Search, Pinecone, Qdrant Cloud, Weaviate Cloud, PgVector, VectorChord, Redis, Chroma, CockroachDB, VolcMySQL, etc. Stay tuned for more options, as we are consistently working on extending our reach to other systems.
+Our client module is designed with flexibility and extensibility in mind, aiming to integrate APIs from different systems seamlessly. As of now, it supports Milvus, Zilliz Cloud, Elastic Search, Pinecone, Astra DB, Qdrant Cloud, Weaviate Cloud, PgVector, VectorChord, Redis, Chroma, CockroachDB, VolcMySQL, etc. Stay tuned for more options, as we are consistently working on extending our reach to other systems.
 ### Benchmark Cases
 We've developed lots of comprehensive benchmark cases to test vector databases' various capabilities, each designed to give you a different piece of the puzzle. These cases are categorized into several main types:
 #### Capacity Case

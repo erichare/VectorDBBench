@@ -289,6 +289,10 @@ class VectorDB(ABC):
     def poll_insert_readiness(self, expected_count: int) -> dict:
         return {"fully_searchable": True, "fully_indexed": True, "additional_parameters": {}}
 
+    def record_completed_insert_count(self, _count: int) -> None:
+        """Receive the acknowledged load count before optimize runs in a subprocess."""
+        del _count
+
     def set_multitenant_context(self, tenant_labels: list[str]) -> None:
         self.multitenant_tenant_labels = tenant_labels
 

@@ -1,7 +1,7 @@
 import random
 import string
 
-passwordKeys = ["password", "api_key"]
+passwordKeys = ["password", "api_key", "token"]
 
 
 def inputIsPassword(key: str) -> bool:
