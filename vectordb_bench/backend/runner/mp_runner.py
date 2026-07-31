@@ -47,6 +47,7 @@ class MultiProcessingSearchRunner:
         concurrencies: Iterable[int] = config.NUM_CONCURRENCY,
         duration: int = config.CONCURRENCY_DURATION,
         concurrency_timeout: int = config.CONCURRENCY_TIMEOUT,
+        concurrency_seed: int | None = None,
         payload_profile: PayloadProfile = PayloadProfile.IDS_ONLY,
         tenant_labels: list[str] | None = None,
         workload_kind: WorkloadKind = WorkloadKind.VECTOR,
@@ -75,6 +76,8 @@ class MultiProcessingSearchRunner:
         self.concurrencies = concurrencies
         self.duration = duration
         self.concurrency_timeout = concurrency_timeout
+        self.concurrency_seed = concurrency_seed
+        self.request_accounting: list[dict[str, int | float | None]] = []
 
         self.test_data = test_data
         log.debug(f"test dataset columns: {len(test_data)}")
@@ -120,7 +123,9 @@ class MultiProcessingSearchRunner:
         test_data: list[list[float]],
         q: mp.Queue,
         cond: mp.Condition,
-    ) -> tuple[int, float]:
+        start_index: int | None = None,
+        worker_seed: int | None = None,
+    ) -> tuple[int, float, list[float], int]:
         # sync all process
         q.put(1)
         with cond:
@@ -133,11 +138,13 @@ class MultiProcessingSearchRunner:
 
         with self.db.init():
             self.db.prepare_filter(self.filters)
-            num, idx = len(test_data), random.randint(0, len(test_data) - 1)
-            tenant_rng = random.Random(mp.current_process().pid or 0)
+            num = len(test_data)
+            idx = random.randint(0, num - 1) if start_index is None else int(start_index) % num
+            tenant_rng = random.Random(worker_seed if worker_seed is not None else (mp.current_process().pid or 0))
 
             start_time = time.perf_counter()
             count = 0
+            failed_count = 0
             latencies = []
             while time.perf_counter() < start_time + self.duration:
                 s = time.perf_counter()
@@ -146,24 +153,28 @@ class MultiProcessingSearchRunner:
                     count += 1
                     latencies.append(time.perf_counter() - s)
                 except Exception as e:
+                    failed_count += 1
                     log.warning(f"VectorDB search_embedding error: {e}")
 
                 # loop through the test data
                 idx = idx + 1 if idx < num - 1 else 0
 
-                if count % 500 == 0:
+                attempted_count = count + failed_count
+                if attempted_count % 500 == 0:
                     log.debug(
                         f"({mp.current_process().name:16}) "
-                        f"search_count: {count}, latest_latency={time.perf_counter()-s}"
+                        f"search_count: {count}, failed_count: {failed_count}, "
+                        f"latest_latency={time.perf_counter() - s}"
                     )
 
         total_dur = round(time.perf_counter() - start_time, 4)
         log.info(
             f"{mp.current_process().name:16} search {self.duration}s: "
-            f"actual_dur={total_dur}s, count={count}, qps in this process: {round(count / total_dur, 4):3}"
+            f"actual_dur={total_dur}s, count={count}, failed_count={failed_count}, "
+            f"qps in this process: {round(count / total_dur, 4):3}"
         )
 
-        return (count, total_dur, latencies)
+        return (count, total_dur, latencies, failed_count)
 
     @staticmethod
     def get_mp_context():
@@ -181,6 +192,28 @@ class MultiProcessingSearchRunner:
             float(np.mean(latencies)),
         )
 
+    def _worker_kwargs(self, concurrency: int, worker_ordinal: int) -> dict[str, int]:
+        if self.concurrency_seed is None:
+            return {}
+        worker_seed = self.concurrency_seed + concurrency * 1_000_003 + worker_ordinal
+        return {
+            "start_index": random.Random(worker_seed).randrange(len(self.test_data)),
+            "worker_seed": worker_seed,
+        }
+
+    @staticmethod
+    def _request_accounting_row(concurrency: int, worker_results: list[tuple]) -> dict[str, int | float | None]:
+        successful_count = sum(result[0] for result in worker_results)
+        failed_count = sum(result[3] if len(result) > 3 else 0 for result in worker_results)
+        attempted_count = successful_count + failed_count
+        return {
+            "concurrency": concurrency,
+            "attempted_count": attempted_count,
+            "successful_count": successful_count,
+            "failed_count": failed_count,
+            "failure_rate": failed_count / attempted_count if attempted_count else None,
+        }
+
     def _run_all_concurrencies_mem_efficient(self):
         max_qps = 0
         conc_num_list = []
@@ -188,6 +221,7 @@ class MultiProcessingSearchRunner:
         conc_latency_p99_list = []
         conc_latency_p95_list = []
         conc_latency_avg_list = []
+        self.request_accounting = []
         try:
             for conc in self.concurrencies:
                 with mp.Manager() as m:
@@ -197,7 +231,17 @@ class MultiProcessingSearchRunner:
                         max_workers=conc,
                     ) as executor:
                         log.info(f"Start search {self.duration}s in concurrency {conc}, filters: {self.filters}")
-                        future_iter = [executor.submit(self.search, self.test_data, q, cond) for i in range(conc)]
+                        future_iter = []
+                        for worker_ordinal in range(conc):
+                            future_iter.append(
+                                executor.submit(
+                                    self.search,
+                                    self.test_data,
+                                    q,
+                                    cond,
+                                    **self._worker_kwargs(conc, worker_ordinal),
+                                ),
+                            )
                         # Sync all processes
                         self._wait_for_queue_fill(q, size=conc)
 
@@ -206,8 +250,11 @@ class MultiProcessingSearchRunner:
                             log.info(f"Syncing all process and start concurrency search, concurrency={conc}")
 
                         start = time.perf_counter()
-                        all_count = sum([r.result()[0] for r in future_iter])
-                        latencies = sum([r.result()[2] for r in future_iter], start=[])
+                        worker_results = [future.result() for future in future_iter]
+                        accounting = self._request_accounting_row(conc, worker_results)
+                        self.request_accounting.append(accounting)
+                        all_count = accounting["successful_count"]
+                        latencies = sum([result[2] for result in worker_results], start=[])
                         latency_p99, latency_p95, latency_avg = self._latency_stats(latencies)
                         if not latencies:
                             log.warning(

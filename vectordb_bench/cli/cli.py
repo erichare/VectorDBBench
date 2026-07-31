@@ -452,6 +452,15 @@ class CommonTypedDict(TypedDict):
             "Set to a negative value to wait indefinitely.",
         ),
     ]
+    concurrency_seed: Annotated[
+        int | None,
+        click.option(
+            "--concurrency-seed",
+            type=int,
+            default=None,
+            help="Seed deterministic per-worker query starts and tenant routing",
+        ),
+    ]
     serial_cooldown: Annotated[
         float,
         click.option(
@@ -893,6 +902,7 @@ def run(
                 concurrency_duration=parameters["concurrency_duration"],
                 num_concurrency=[int(s) for s in parameters["num_concurrency"]],
                 concurrency_timeout=parameters["concurrency_timeout"],
+                concurrency_seed=parameters["concurrency_seed"],
                 serial_cooldown=parameters["serial_cooldown"],
                 serial_query_count=parameters["serial_query_count"],
             ),

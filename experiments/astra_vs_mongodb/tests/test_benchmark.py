@@ -73,10 +73,7 @@ def test_overlap_recall_uses_limit_denominator() -> None:
 
 def test_summary_records_requested_and_effective_concurrency() -> None:
     scenario = benchmark.Scenario(dimension=1536, limit=10, requested_concurrency=100, filter_percent=0)
-    results = [
-        benchmark.RequestResult(index, index, 10.0 + index, 0.9, 10, list(range(10)))
-        for index in range(50)
-    ]
+    results = [benchmark.RequestResult(index, index, 10.0 + index, 0.9, 10, list(range(10))) for index in range(50)]
     summary = benchmark.summarize(
         scenario,
         results,
@@ -284,6 +281,10 @@ def test_report_artifacts_do_not_contain_token(tmp_path: Path, monkeypatch: pyte
     portable = json.loads(portable_text)
     assert secret not in markdown_text
     assert secret not in portable_text
+    assert "disclosed CQL server limits" not in markdown_text
+    assert "disclosed CQL server limits" not in portable_text
+    assert "The CQL operating point" not in markdown_text
+    assert "The CQL operating point" not in portable_text
     assert portable["surface"] == "report"
     assert portable["manifest"]["blocks"][0]["body"] == "# Astra DB vs MongoDB Vector Search Benchmark"
     assert any(block["type"] == "chart" for block in portable["manifest"]["blocks"])

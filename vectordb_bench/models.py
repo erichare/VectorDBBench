@@ -205,6 +205,7 @@ class ConcurrencySearchConfig(BaseModel):
     num_concurrency: list[int] = config.NUM_CONCURRENCY
     concurrency_duration: int = config.CONCURRENCY_DURATION
     concurrency_timeout: int = config.CONCURRENCY_TIMEOUT
+    concurrency_seed: int | None = None
     serial_cooldown: float = config.SERIAL_COOLDOWN
     serial_query_count: int | None = Field(default=None, gt=0)
 
@@ -542,9 +543,12 @@ class TestResult(BaseModel):
             "label",
         )
         SPLIT = DATA_FORMAT % tuple(map(lambda x: "-" * x, LENGTH))  # noqa: C417, N806
-        SUMMARY_FORMAT = ("Task summary: run_id=%s, task_label=%s") % (  # noqa: N806
-            self.run_id[:5],
-            self.task_label,
+        SUMMARY_FORMAT = (
+            ("Task summary: run_id=%s, task_label=%s")
+            % (  # noqa: N806
+                self.run_id[:5],
+                self.task_label,
+            )
         )
         fmt = [SUMMARY_FORMAT, TITLE, SPLIT]
 

@@ -1,18 +1,41 @@
 import argparse
+import hashlib
+import json
 import logging
 import pathlib
 import sys
 from datetime import date
 from typing import Literal
 
-from vectordb_bench.models import TestResult
+from vectordb_bench.models import CaseResult, TestResult
 
 log = logging.getLogger(__name__)
 
 ResultGroupBy = Literal["run_id", "db"]
+DuplicatePolicy = Literal["allow", "error"]
+
+
+class DuplicateResultError(ValueError):
+    """Raised when strict collection sees the same case twice in one run."""
 
 
 class ResultCollector:
+    @staticmethod
+    def _case_fingerprint(run_id: str, case_result: CaseResult) -> str:
+        payload = {
+            "run_id": run_id,
+            "case": TestResult._redact_sensitive_fields(
+                case_result.model_dump(mode="json", serialize_as_any=True),
+            ),
+        }
+        canonical = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
     @staticmethod
     def _group_key(file_result: TestResult, group_by: ResultGroupBy) -> str:
         if group_by == "run_id":
@@ -28,18 +51,40 @@ class ResultCollector:
         result_dir: pathlib.Path,
         group_by: ResultGroupBy = "run_id",
         trans_unit: bool = True,
+        duplicate_policy: DuplicatePolicy = "allow",
     ) -> list[TestResult]:
         reg = "result_*.json"
         results_d = {}
         if group_by not in {"run_id", "db"}:
             msg = f"Unsupported result grouping: {group_by}"
             raise ValueError(msg)
+        if duplicate_policy not in {"allow", "error"}:
+            msg = f"Unsupported duplicate policy: {duplicate_policy}"
+            raise ValueError(msg)
 
-        if not result_dir.exists() or len(list(result_dir.rglob(reg))) == 0:
+        if not result_dir.exists():
             return []
 
-        for json_file in sorted(result_dir.rglob(reg)):
+        json_files = sorted(result_dir.rglob(reg))
+        if not json_files:
+            return []
+
+        seen_cases: dict[str, tuple[pathlib.Path, int, str]] = {}
+        for json_file in json_files:
             file_result = TestResult.read_file(json_file, trans_unit=trans_unit)
+            if duplicate_policy == "error":
+                for case_index, case_result in enumerate(file_result.results):
+                    fingerprint = cls._case_fingerprint(file_result.run_id, case_result)
+                    previous = seen_cases.get(fingerprint)
+                    if previous is not None:
+                        previous_file, previous_index, previous_run_id = previous
+                        msg = (
+                            f"Duplicate benchmark case for run_id {previous_run_id!r}: "
+                            f"{previous_file} (case index {previous_index}) and "
+                            f"{json_file} (case index {case_index})"
+                        )
+                        raise DuplicateResultError(msg)
+                    seen_cases[fingerprint] = (json_file, case_index, file_result.run_id)
             key = cls._group_key(file_result, group_by)
 
             # Default behavior groups files from the same run. FTS publish artifacts can
@@ -58,9 +103,15 @@ class ResultCollector:
         task_label: str = "fts_standard",
         replace: bool = False,
         dry_run: bool = False,
+        duplicate_policy: DuplicatePolicy = "allow",
     ) -> list[pathlib.Path]:
         source_files = sorted(result_dir.rglob("result_*.json"))
-        merged_results = cls.collect(result_dir, group_by="db", trans_unit=False)
+        merged_results = cls.collect(
+            result_dir,
+            group_by="db",
+            trans_unit=False,
+            duplicate_policy=duplicate_policy,
+        )
         output_files = []
 
         for result in merged_results:
@@ -102,6 +153,12 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--task-label", default="fts_standard", help="task label used for merged result files")
     parser.add_argument("--dry-run", action="store_true", help="show planned output files without writing")
+    parser.add_argument(
+        "--duplicate-policy",
+        choices=("allow", "error"),
+        default="allow",
+        help="reject exact duplicate case payloads with source provenance when set to error",
+    )
     return parser.parse_args()
 
 
@@ -115,12 +172,13 @@ def main():
             task_label=args.task_label,
             replace=args.replace,
             dry_run=args.dry_run,
+            duplicate_policy=args.duplicate_policy,
         )
         for output_file in output_files:
             sys.stdout.write(f"{output_file}\n")
         return
 
-    for result in ResultCollector.collect(args.result_dir):
+    for result in ResultCollector.collect(args.result_dir, duplicate_policy=args.duplicate_policy):
         sys.stdout.write(f"{result.run_id}\t{len(result.results)}\n")
 
 

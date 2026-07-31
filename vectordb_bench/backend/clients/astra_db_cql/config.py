@@ -56,6 +56,7 @@ class AstraDBCQLConfig(DBConfig):
 
 class AstraDBCQLIndexConfig(BaseModel, DBCaseConfig):
     metric_type: MetricType | None = None
+    ann_overfetch_multiplier: int = Field(default=1, ge=1)
 
     @property
     def cql_metric(self) -> str:
@@ -70,4 +71,4 @@ class AstraDBCQLIndexConfig(BaseModel, DBCaseConfig):
         return {"similarity_function": self.cql_metric}
 
     def search_param(self) -> dict:
-        return {}
+        return {"ann_overfetch_multiplier": self.ann_overfetch_multiplier}

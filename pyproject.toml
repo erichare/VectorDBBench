@@ -43,6 +43,7 @@ dependencies = [
     "hdrhistogram>=0.10.1",
     "ujson",
     "ir_datasets",
+    "matplotlib>=3.9,<4",
 ]
 dynamic = ["version"]
 

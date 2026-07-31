@@ -142,7 +142,7 @@ class CaseRunner(BaseModel):
         base = re.sub(r"[^a-z0-9_]+", "_", base).strip("_")
         if len(base) > 63:
             h = hashlib.md5(base.encode(), usedforsecurity=False).hexdigest()[:6]
-            base = f"{base[:(63-7)]}_{h}"
+            base = f"{base[: (63 - 7)]}_{h}"
         return base
 
     def display(self) -> dict:
@@ -275,10 +275,7 @@ class CaseRunner(BaseModel):
         if getattr(self.ca, "label", None) != CaseLabel.CloudColdLatency:
             return
         if drop_old:
-            msg = (
-                "CloudColdLatencyCase requires an existing cold collection. "
-                "Run with --skip-drop-old and --skip-load."
-            )
+            msg = "CloudColdLatencyCase requires an existing cold collection. Run with --skip-drop-old and --skip-load."
             raise ValueError(msg)
         if TaskStage.LOAD in self.config.stages:
             msg = "CloudColdLatencyCase is search-only. Run with --skip-load."
@@ -371,6 +368,9 @@ class CaseRunner(BaseModel):
                         m.conc_latency_p95_list,
                         m.conc_latency_avg_list,
                     ) = search_results
+                    request_accounting = getattr(self.search_runner, "request_accounting", None)
+                    if request_accounting is not None:
+                        m.additional_parameters["concurrent_request_accounting"] = request_accounting
                 if TaskStage.SEARCH_SERIAL in self.config.stages:
                     cooldown = self.config.case_config.concurrency_search_config.serial_cooldown
                     if TaskStage.SEARCH_CONCURRENT in self.config.stages and cooldown > 0:
@@ -640,6 +640,7 @@ class CaseRunner(BaseModel):
                 concurrencies=self.config.case_config.concurrency_search_config.num_concurrency,
                 duration=self.config.case_config.concurrency_search_config.concurrency_duration,
                 concurrency_timeout=self.config.case_config.concurrency_search_config.concurrency_timeout,
+                concurrency_seed=self.config.case_config.concurrency_search_config.concurrency_seed,
                 k=self.config.case_config.k,
                 payload_profile=self.ca.payload_profile,
                 tenant_labels=tenant_labels,
@@ -680,6 +681,7 @@ class CaseRunner(BaseModel):
                 concurrencies=self.config.case_config.concurrency_search_config.num_concurrency,
                 duration=self.config.case_config.concurrency_search_config.concurrency_duration,
                 concurrency_timeout=self.config.case_config.concurrency_search_config.concurrency_timeout,
+                concurrency_seed=self.config.case_config.concurrency_search_config.concurrency_seed,
                 k=self.config.case_config.k,
                 payload_profile=self.ca.payload_profile,
                 workload_kind=WorkloadKind.FULL_TEXT,

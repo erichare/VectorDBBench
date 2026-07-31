@@ -58,9 +58,7 @@ MONGODB_OVERVIEW_URL = "https://www.mongodb.com/docs/vector-search/benchmark/ove
 MONGODB_SOURCE_URL = "https://github.com/hweller1/avs_performance_testing"
 MONGODB_SOURCE_COMMIT = "9f416a6a68f533e159debaeef803d34e42eb2133"
 ASTRA_VECTOR_SEARCH_URL = "https://docs.datastax.com/en/astra-db-serverless/databases/vector-search.html"
-ASTRA_FIND_ROWS_URL = (
-    "https://docs.datastax.com/en/astra-db-serverless/api-reference/row-methods/find-many.html"
-)
+ASTRA_FIND_ROWS_URL = "https://docs.datastax.com/en/astra-db-serverless/api-reference/row-methods/find-many.html"
 MONGODB_CHART_BASE_URL = "https://www.mongodb.com/docs/platform/api/images/vector-search/images/performance"
 MONGODB_CHART_URLS = {
     "quantization": f"{MONGODB_CHART_BASE_URL}/quantization.png",
@@ -119,9 +117,12 @@ def download_dataset(dataset_dir: Path) -> None:
         partial = destination.with_suffix(destination.suffix + ".partial")
         print(f"downloading {filename} ({expected['bytes']:,} bytes)")
         try:
-            with urllib.request.urlopen(  # noqa: S310 - URL is a fixed HTTPS constant
-                f"{DATASET_BASE_URL}/{filename}",
-            ) as response, partial.open("wb") as output:
+            with (
+                urllib.request.urlopen(  # noqa: S310 - URL is a fixed HTTPS constant
+                    f"{DATASET_BASE_URL}/{filename}",
+                ) as response,
+                partial.open("wb") as output,
+            ):
                 shutil.copyfileobj(response, output, length=1024 * 1024)
             if not validate_file(partial, expected):
                 message = f"downloaded file failed verification: {partial}"
@@ -247,9 +248,7 @@ def ground_truth(
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     population = "all" if max_vectors is None else str(max_vectors)
-    cache_path = cache_dir / (
-        f"exact_d{dimension}_k{limit}_f{filter_percent}_q{len(queries)}_n{population}.json"
-    )
+    cache_path = cache_dir / (f"exact_d{dimension}_k{limit}_f{filter_percent}_q{len(queries)}_n{population}.json")
     if cache_path.exists():
         return json.loads(cache_path.read_text())
     result = exact_ground_truth(
@@ -381,9 +380,7 @@ class CqlBackend:
             raise FileNotFoundError(message)
         self.keyspace = validate_cql_identifier(keyspace, "keyspace")
         self.table_name = validate_cql_identifier(table_name, "table")
-        self.qualified_table = (
-            f"{quote_cql_identifier(self.keyspace)}.{quote_cql_identifier(self.table_name)}"
-        )
+        self.qualified_table = f"{quote_cql_identifier(self.keyspace)}.{quote_cql_identifier(self.table_name)}"
         self.request_timeout_ms = request_timeout_ms
         self.overfetch_factor = overfetch_factor
         self.cluster = Cluster(
@@ -598,8 +595,7 @@ def load_collection(args: argparse.Namespace) -> None:
         print(f"inserted={inserted:,} elapsed={elapsed:.1f}s rate={inserted / max(elapsed, 1e-9):,.1f}/s")
     count = backend.count()
     print(
-        f"load complete: inserted={inserted:,}, "
-        f"{backend.resource_kind}_count={count:,}",
+        f"load complete: inserted={inserted:,}, {backend.resource_kind}_count={count:,}",
     )
     readiness = wait_for_readiness(
         backend,
@@ -658,8 +654,7 @@ def wait_for_readiness(
             break
         if time.monotonic() - started >= timeout_seconds:
             message = (
-                f"Astra {backend.resource_kind} failed {len(probes) - ready} "
-                f"readiness probes after {timeout_seconds}s"
+                f"Astra {backend.resource_kind} failed {len(probes) - ready} readiness probes after {timeout_seconds}s"
             )
             raise TimeoutError(message)
         time.sleep(poll_seconds)
@@ -752,23 +747,18 @@ def wait_for_recall_quality(
             actual = [backend.search(query, limit, filter_percent) for query in sampled_queries]
         else:
             with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
-                futures = [
-                    executor.submit(backend.search, query, limit, filter_percent)
-                    for query in sampled_queries
-                ]
+                futures = [executor.submit(backend.search, query, limit, filter_percent) for query in sampled_queries]
                 actual = [future.result() for future in futures]
         checks += 1
         last_recall = statistics.fmean(
-            overlap_recall(ids, truth, limit)
-            for ids, truth in zip(actual, sampled_expected, strict=True)
+            overlap_recall(ids, truth, limit) for ids, truth in zip(actual, sampled_expected, strict=True)
         )
         consecutive_passing = consecutive_passing + 1 if last_recall >= threshold else 0
         if consecutive_passing >= 2:
             break
         if time.monotonic() - started >= timeout_seconds:
             message = (
-                f"Astra filtered ANN recall {last_recall:.3f} did not reach "
-                f"{threshold:.3f} after {timeout_seconds}s"
+                f"Astra filtered ANN recall {last_recall:.3f} did not reach {threshold:.3f} after {timeout_seconds}s"
             )
             raise TimeoutError(message)
         time.sleep(interval_seconds)
@@ -1245,6 +1235,7 @@ def generate_report(args: argparse.Namespace) -> None:
         getattr(args, "mongodb_estimates", DEFAULT_MONGODB_ESTIMATES),
     )
     metadata = json.loads((args.result_dir / "metadata.json").read_text())
+    metadata["result_path"] = f"experiments/astra_vs_mongodb/results/{args.result_dir.name}"
     astra_placement = "same-region" if metadata["client"]["region_matched"] else "cross-region"
     chart_dir = args.output_dir / "charts"
     chart_dir.mkdir(parents=True, exist_ok=True)
@@ -1272,11 +1263,7 @@ def generate_report(args: argparse.Namespace) -> None:
         latency_errors = []
         for limit in limits:
             if mongo_profile is None:
-                row = next(
-                    item
-                    for item in serial
-                    if item["limit"] == limit and item["filter_percent"] == 0
-                )
+                row = next(item for item in serial if item["limit"] == limit and item["filter_percent"] == 0)
                 recall_values.append(row["recall_mean"])
                 latency_values.append(row["latency_p50_ms"])
                 recall_errors.append(
@@ -1342,8 +1329,7 @@ def generate_report(args: argparse.Namespace) -> None:
     fig.text(
         0.5,
         0.01,
-        f"Astra: 50K/1536d, {astra_placement} p50. "
-        "MongoDB: 15.3M/2048d, same-region chart statistic.",
+        f"Astra: 50K/1536d, {astra_placement} p50. MongoDB: 15.3M/2048d, same-region chart statistic.",
         ha="center",
     )
     fig.tight_layout(rect=(0, 0.05, 1, 1))
@@ -1355,16 +1341,11 @@ def generate_report(args: argparse.Namespace) -> None:
         ratios = []
         for limit in limits:
             if mongo_profile is None:
-                unfiltered = next(
-                    row
-                    for row in serial
-                    if row["limit"] == limit and row["filter_percent"] == 0
-                )
+                unfiltered = next(row for row in serial if row["limit"] == limit and row["filter_percent"] == 0)
                 filtered = next(
                     row
                     for row in serial
-                    if row["limit"] == limit
-                    and row["filter_percent"] == metadata["filter_percent"]
+                    if row["limit"] == limit and row["filter_percent"] == metadata["filter_percent"]
                 )
                 ratios.append(filtered["latency_p50_ms"] / unfiltered["latency_p50_ms"])
             else:
@@ -1412,11 +1393,7 @@ def generate_report(args: argparse.Namespace) -> None:
         for label, mongo_profile in profiles:
             if mongo_profile is None:
                 subset = sorted(
-                    [
-                        row
-                        for row in rows
-                        if row["limit"] == limit and row["filter_percent"] == 0
-                    ],
+                    [row for row in rows if row["limit"] == limit and row["filter_percent"] == 0],
                     key=lambda row: row["requested_concurrency"],
                 )
                 concurrency_values = [row["requested_concurrency"] for row in subset]
@@ -1495,20 +1472,32 @@ def render_report(
     astra_placement = "same-region" if metadata["client"]["region_matched"] else "cross-region"
     resource_noun = metadata.get("resource_kind", "collection")
     overfetch_factor = metadata.get("cql_overfetch_factor", 1)
+    server_limits = metadata.get("server_limits", {})
+    is_cql_overfetch = metadata["transport"] == "CQL" and overfetch_factor > 1
+    server_limit_k10 = server_limits.get("10", 10)
+    server_limit_k100 = server_limits.get("100", 100)
     overfetch_disclosure = ""
-    if metadata["transport"] == "CQL" and overfetch_factor > 1:
-        server_limits = metadata["server_limits"]
+    if is_cql_overfetch:
         overfetch_disclosure = (
-            "\nNative CQL used a disclosed ANN overfetch factor of "
-            f"**{overfetch_factor}x**: server `LIMIT {server_limits['10']}` for requested `k=10` "
-            f"and `LIMIT {server_limits['100']}` for `k=100`, followed by client-side truncation. "
-            "This is an accuracy/latency control, not an Astra `numCandidates` setting.\n"
+            "\nNative CQL used a disclosed configured ANN overfetch factor of "
+            f"**{overfetch_factor}x**, with server `LIMIT {server_limit_k10}` for requested `k=10` "
+            f"(effective {server_limit_k10 / 10:g}x) and capped `LIMIT {server_limit_k100}` for "
+            f"`k=100` (effective {server_limit_k100 / 100:g}x), followed by client-side truncation. "
+            "This is an accuracy/latency control, not an Astra `numCandidates` setting. "
+            f"[DataStax documents that lower vector-search limits reduce accuracy.]({ASTRA_FIND_ROWS_URL})\n"
         )
     candidate_treatment = (
-        f"Adapted with a disclosed {overfetch_factor}x CQL server-limit overfetch; "
+        f"Adapted with CQL server LIMIT {server_limit_k10}/{server_limit_k100} "
+        f"(effective {server_limit_k10 / 10:g}x/{server_limit_k100 / 100:g}x overfetch); "
         "Astra exposes no separate `numCandidates` control."
-        if metadata["transport"] == "CQL" and overfetch_factor > 1
+        if is_cql_overfetch
         else "Measured as Astra operating points; Astra exposes no separate `numCandidates` control."
+    )
+    marketing_quality_claim = (
+        f"- Astra DB delivered {best_serial['recall_mean']:.1%} measured recall with disclosed CQL "
+        f"server limits {server_limit_k10}/{server_limit_k100} and client-side truncation."
+        if is_cql_overfetch
+        else f"- Astra DB delivered {best_serial['recall_mean']:.1%} measured recall in this pilot."
     )
     serial_rows = sorted(
         [row for row in rows if row["requested_concurrency"] == 1],
@@ -1532,16 +1521,8 @@ def render_report(
             f"[{row['qps_run_min']:.1f}, {row['qps_run_max']:.1f}] | {row['repetitions']} |",
         )
     table = "\n".join(table_lines)
-    astra_unfiltered = {
-        row["limit"]: row
-        for row in serial_rows
-        if row["filter_percent"] == 0
-    }
-    astra_filtered = {
-        row["limit"]: row
-        for row in serial_rows
-        if row["filter_percent"] == metadata["filter_percent"]
-    }
+    astra_unfiltered = {row["limit"]: row for row in serial_rows if row["filter_percent"] == 0}
+    astra_filtered = {row["limit"]: row for row in serial_rows if row["filter_percent"] == metadata["filter_percent"]}
     comparison_lines = [
         "| Operating point | Astra measured | MongoDB scalar estimate | MongoDB binary estimate |",
         "|---|---:|---:|---:|",
@@ -1593,10 +1574,7 @@ def render_report(
         "|---:|---:|---:|---:|",
     ]
     for limit in [10, 100]:
-        astra_ratio = (
-            astra_filtered[limit]["latency_p50_ms"]
-            / astra_unfiltered[limit]["latency_p50_ms"]
-        )
+        astra_ratio = astra_filtered[limit]["latency_p50_ms"] / astra_unfiltered[limit]["latency_p50_ms"]
         mongo_ratios = []
         for profile in ["Scalar quantization", "Binary quantization"]:
             unfiltered = mongodb_estimate(
@@ -1660,41 +1638,38 @@ def render_report(
             ),
             "| Sharding |",
             "|---|",
-            (
-                f'| <img src="{MONGODB_CHART_URLS["sharding"]}" '
-                'alt="MongoDB sharding chart" width="480"> |'
-            ),
+            (f'| <img src="{MONGODB_CHART_URLS["sharding"]}" alt="MongoDB sharding chart" width="480"> |'),
         ],
     )
     return f"""# Astra DB vs MongoDB Vector Search Benchmark
 
 **Evidence status:** {status}.<br>
-**Run:** `{metadata['run_id']}`<br>
-**Corpus:** {metadata['vector_count']:,} vectors x {metadata['dimension']} dimensions, cosine ANN<br>
-**Transport:** {metadata['transport']}<br>
-**Client location:** {metadata['client']['location']}<br>
-**Region matched:** {metadata['client']['region_matched']}
+**Run:** `{metadata["run_id"]}`<br>
+**Corpus:** {metadata["vector_count"]:,} vectors x {metadata["dimension"]} dimensions, cosine ANN<br>
+**Transport:** {metadata["transport"]}<br>
+**Client location:** {metadata["client"]["location"]}<br>
+**Region matched:** {metadata["client"]["region_matched"]}
 
 ## Technical summary
 
 This experiment adapts MongoDB's published vector-search benchmark to Astra DB
 using a public, OpenAI-generated 1536-dimensional corpus. It measures recall
 against independent exact ground truth, client-observed latency, throughput,
-and a deterministic {metadata['filter_percent']}% metadata filter.
+and a deterministic {metadata["filter_percent"]}% metadata filter.
 {overfetch_disclosure}
 
 The strongest unfiltered serial point in this run returned median mean recall
-**{best_serial['recall_mean']:.3f}** at **{best_serial['latency_p50_ms']:.1f} ms p50**
-for `k={best_serial['limit']}`. The highest scenario-level median throughput was
-**{best_qps['qps']:.1f} queries/s** at effective concurrency
-**{best_qps['effective_concurrency']}**, `k={best_qps['limit']}`, and filter
-selectivity **{best_qps['filter_percent']}%**.
+**{best_serial["recall_mean"]:.3f}** at **{best_serial["latency_p50_ms"]:.1f} ms p50**
+for `k={best_serial["limit"]}`. The highest scenario-level median throughput was
+**{best_qps["qps"]:.1f} queries/s** at effective concurrency
+**{best_qps["effective_concurrency"]}**, `k={best_qps["limit"]}`, and filter
+selectivity **{best_qps["filter_percent"]}%**.
 
 The directly overlaid reference makes the clearest favorable pilot signal
-visible: Astra's {metadata['filter_percent']}% filter increased serial p50 by
-only **{astra_filtered[10]['latency_p50_ms'] / astra_unfiltered[10]['latency_p50_ms']:.2f}x**
+visible: Astra's filtered/unfiltered serial p50 ratio was
+**{astra_filtered[10]["latency_p50_ms"] / astra_unfiltered[10]["latency_p50_ms"]:.2f}x**
 at `k=10` and
-**{astra_filtered[100]['latency_p50_ms'] / astra_unfiltered[100]['latency_p50_ms']:.2f}x**
+**{astra_filtered[100]["latency_p50_ms"] / astra_unfiltered[100]["latency_p50_ms"]:.2f}x**
 at `k=100`. MongoDB's official chart implies larger scalar-quantization
 multiplier at the selected operating points. This is a useful pilot signal,
 not a controlled product ranking: Astra used 50K/1536d {astra_placement} data while
@@ -1732,7 +1707,7 @@ published filtering chart.
 
 ![Astra DB and MongoDB throughput by concurrency](charts/astra_concurrency.png)
 
-Displayed values are medians across {metadata['repetitions']} complete
+Displayed values are medians across {metadata["repetitions"]} complete
 repetition(s). Throughput uses wall-clock time around complete result
 materialization. The
 effective concurrency is capped by the number of requests submitted in a
@@ -1740,14 +1715,13 @@ scenario, matching the behavior implicit in MongoDB's public 50-query scripts.
 Warm-up requests run concurrently at each scenario's requested concurrency and
 are excluded from measurements. Before timing begins, distributed document
 probes must pass, filtered top-k sets must remain at least
-{metadata['result_stability']['threshold']:.2f} similar across two consecutive
+{metadata["result_stability"]["threshold"]:.2f} similar across two consecutive
 stability intervals, and filtered recall must pass an independent exact-ground-
 truth readiness threshold twice.
 
 ## What can be said in marketing copy
 
-- Astra DB delivered measured ANN recall and latency without application-side
-  candidate tuning.
+{marketing_quality_claim}
 - The same {resource_noun} supports selective metadata filtering and vector search
   in one request.
 - The benchmark is reproducible from public vectors, fixed hashes, raw
@@ -1793,7 +1767,7 @@ evidence, not reprocessed observations in this report.
 - **Latency:** client wall time around one Astra query and complete id
   materialization; warm-up calls are excluded.
 - **QPS:** completed requests divided by scenario wall time.
-- **Filter:** `filter_bucket < {metadata['filter_percent']}`, where
+- **Filter:** `filter_bucket < {metadata["filter_percent"]}`, where
   `filter_bucket = id % 100`; this is deterministic and exactly selective for
   contiguous ids.
 - **Ground truth:** the published VectorDBBench neighbors for unfiltered 1536d
@@ -1801,15 +1775,15 @@ evidence, not reprocessed observations in this report.
 
 ## Reproducibility and limitations
 
-The run used Python {metadata['client']['python']}, NumPy
-{metadata['client']['numpy']}, PyArrow {metadata['client']['pyarrow']}, and
-client platform `{metadata['client']['platform']}`. The dataset manifest and
+The run used Python {metadata["client"]["python"]}, NumPy
+{metadata["client"]["numpy"]}, PyArrow {metadata["client"]["pyarrow"]}, and
+client platform `{metadata["client"]["platform"]}`. The dataset manifest and
 per-request observations are stored beside the summary.
 
 The OpenAI model revision used to create the public VectorDBBench C4 corpus is
 not documented in the repository, so this report describes it as
 "OpenAI-generated 1536-dimensional" rather than assigning an unsupported model
-name. This run used Astra's {metadata['transport']} transport with client package
+name. This run used Astra's {metadata["transport"]} transport with client package
 versions recorded in `metadata.json`. Cassandra-based Astra vector search is
 ANN-only, which is why exact ground truth is external.
 
@@ -1838,10 +1812,32 @@ def build_portable_report_artifact(
     astra_client_location = metadata["client"]["location"]
     resource_noun = metadata.get("resource_kind", "collection")
     overfetch_factor = metadata.get("cql_overfetch_factor", 1)
-    overfetch_label = (
-        f" · {overfetch_factor}x disclosed overfetch"
-        if metadata["transport"] == "CQL" and overfetch_factor > 1
+    is_cql_overfetch = metadata["transport"] == "CQL" and overfetch_factor > 1
+    server_limits = metadata.get("server_limits", {})
+    server_limit_k10 = server_limits.get("10", 10)
+    server_limit_k100 = server_limits.get("100", 100)
+    overfetch_label = f" · LIMIT {server_limit_k10}/{server_limit_k100}" if is_cql_overfetch else ""
+    technical_overfetch_summary = (
+        f"The CQL operating point used disclosed server limits **{server_limit_k10}/{server_limit_k100}** "
+        f"(effective {server_limit_k10 / 10:g}x/{server_limit_k100 / 100:g}x overfetch) and "
+        "client-side truncation. "
+        if is_cql_overfetch
         else ""
+    )
+    cql_limit_note = (
+        "- A CQL limit sweep showed that low server limits reduced filtered recall; the final "
+        f"configured {overfetch_factor}x operating point used server limits "
+        f"{server_limit_k10} and {server_limit_k100} (effective "
+        f"{server_limit_k10 / 10:g}x and {server_limit_k100 / 100:g}x overfetch) and "
+        "passed concurrent exact-recall readiness before timing."
+        if is_cql_overfetch
+        else "- This run did not use the native CQL server-limit overfetch control."
+    )
+    marketing_quality_claim = (
+        f"- Astra delivered {best_serial['recall_mean']:.1%} measured recall with disclosed CQL "
+        f"server limits {server_limit_k10}/{server_limit_k100} and client-side truncation.\n"
+        if is_cql_overfetch
+        else f"- Astra delivered {best_serial['recall_mean']:.1%} measured recall in this pilot.\n"
     )
     serial_rows = sorted(
         [row for row in rows if row["requested_concurrency"] == 1],
@@ -1871,8 +1867,7 @@ def build_portable_report_artifact(
     throughput_dataset = [
         {
             "series": (
-                f"k{row['limit']} · "
-                f"{'none' if row['filter_percent'] == 0 else str(row['filter_percent']) + '%'}"
+                f"k{row['limit']} · {'none' if row['filter_percent'] == 0 else str(row['filter_percent']) + '%'}"
             ),
             "filter": "Unfiltered" if row["filter_percent"] == 0 else f"{row['filter_percent']}% filter",
             "filter_percent": row["filter_percent"],
@@ -1893,20 +1888,14 @@ def build_portable_report_artifact(
     ]
     operating_point_dataset = []
     for limit in [10, 100]:
-        astra_row = next(
-            row
-            for row in serial_rows
-            if row["limit"] == limit and row["filter_percent"] == 0
-        )
+        astra_row = next(row for row in serial_rows if row["limit"] == limit and row["filter_percent"] == 0)
         operating_point_dataset.append(
             {
                 "series": "Astra",
                 "system": "Astra DB",
                 "profile": "Managed ANN",
                 "limit": limit,
-                "num_candidates": (
-                    f"Not exposed · server LIMIT {astra_row.get('server_limit', limit)}"
-                ),
+                "num_candidates": (f"Not exposed · server LIMIT {astra_row.get('server_limit', limit)}"),
                 "recall": astra_row["recall_mean"],
                 "recall_uncertainty": max(
                     astra_row["recall_mean"] - astra_row["recall_run_min"],
@@ -1958,16 +1947,9 @@ def build_portable_report_artifact(
             )
     filter_overhead_dataset = []
     for limit in [10, 100]:
-        astra_unfiltered = next(
-            row
-            for row in serial_rows
-            if row["limit"] == limit and row["filter_percent"] == 0
-        )
+        astra_unfiltered = next(row for row in serial_rows if row["limit"] == limit and row["filter_percent"] == 0)
         astra_filtered = next(
-            row
-            for row in serial_rows
-            if row["limit"] == limit
-            and row["filter_percent"] == metadata["filter_percent"]
+            row for row in serial_rows if row["limit"] == limit and row["filter_percent"] == metadata["filter_percent"]
         )
         filter_overhead_dataset.append(
             {
@@ -1978,10 +1960,7 @@ def build_portable_report_artifact(
                 "filter_percent": metadata["filter_percent"],
                 "unfiltered_latency_ms": astra_unfiltered["latency_p50_ms"],
                 "filtered_latency_ms": astra_filtered["latency_p50_ms"],
-                "latency_multiplier": (
-                    astra_filtered["latency_p50_ms"]
-                    / astra_unfiltered["latency_p50_ms"]
-                ),
+                "latency_multiplier": (astra_filtered["latency_p50_ms"] / astra_unfiltered["latency_p50_ms"]),
                 "evidence": "Measured client p50",
             },
         )
@@ -2021,18 +2000,12 @@ def build_portable_report_artifact(
     throughput_comparison_dataset = []
     for limit in [10, 100]:
         for row in sorted(
-            [
-                item
-                for item in rows
-                if item["limit"] == limit and item["filter_percent"] == 0
-            ],
+            [item for item in rows if item["limit"] == limit and item["filter_percent"] == 0],
             key=lambda item: item["requested_concurrency"],
         ):
             throughput_comparison_dataset.append(
                 {
-                    "comparison_point": (
-                        f"k{limit} · c{row['requested_concurrency']}"
-                    ),
+                    "comparison_point": (f"k{limit} · c{row['requested_concurrency']}"),
                     "series": "Astra",
                     "system": "Astra DB",
                     "profile": f"Managed ANN{overfetch_label}",
@@ -2110,9 +2083,7 @@ def build_portable_report_artifact(
             "vector_count": metadata["vector_count"],
             "dimension": metadata["dimension"],
             "unfiltered_recall_k100": next(
-                row["recall_mean"]
-                for row in serial_rows
-                if row["limit"] == 100 and row["filter_percent"] == 0
+                row["recall_mean"] for row in serial_rows if row["limit"] == 100 and row["filter_percent"] == 0
             ),
             "filtered_recall_k100": next(
                 row["recall_mean"]
@@ -2120,14 +2091,10 @@ def build_portable_report_artifact(
                 if row["limit"] == 100 and row["filter_percent"] == metadata["filter_percent"]
             ),
             "serial_p50_k10_ms": next(
-                row["latency_p50_ms"]
-                for row in serial_rows
-                if row["limit"] == 10 and row["filter_percent"] == 0
+                row["latency_p50_ms"] for row in serial_rows if row["limit"] == 10 and row["filter_percent"] == 0
             ),
             "serial_p50_k100_ms": next(
-                row["latency_p50_ms"]
-                for row in serial_rows
-                if row["limit"] == 100 and row["filter_percent"] == 0
+                row["latency_p50_ms"] for row in serial_rows if row["limit"] == 100 and row["filter_percent"] == 0
             ),
             "peak_median_qps": best_qps["qps"],
             "peak_effective_concurrency": best_qps["effective_concurrency"],
@@ -2146,9 +2113,10 @@ def build_portable_report_artifact(
         {
             "original_chart": "Recall-latency candidate sweep",
             "astra_treatment": (
-                f"Adapted with a disclosed {overfetch_factor}x CQL server-limit overfetch; "
+                f"Adapted with CQL server LIMIT {server_limit_k10}/{server_limit_k100} "
+                f"(effective {server_limit_k10 / 10:g}x/{server_limit_k100 / 100:g}x overfetch); "
                 "Astra exposes no separate numCandidates control."
-                if metadata["transport"] == "CQL" and overfetch_factor > 1
+                if is_cql_overfetch
                 else "Measured as Astra operating points; Astra exposes no separate numCandidates control."
             ),
             "status": "Adapted",
@@ -2160,16 +2128,12 @@ def build_portable_report_artifact(
         },
         {
             "original_chart": "Concurrency 1/10/100",
-            "astra_treatment": (
-                "Reproduced; the original 50-request contract caps effective concurrency at 50."
-            ),
+            "astra_treatment": ("Reproduced; the original 50-request contract caps effective concurrency at 50."),
             "status": "Reproduced",
         },
         {
             "original_chart": "Three-shard comparison",
-            "astra_treatment": (
-                "Not reproduced: Astra Serverless exposes no equivalent user-managed sharding switch."
-            ),
+            "astra_treatment": ("Not reproduced: Astra Serverless exposes no equivalent user-managed sharding switch."),
             "status": "Not reproduced",
         },
     ]
@@ -2189,58 +2153,39 @@ def build_portable_report_artifact(
         comparison_basis_dataset,
     )
     coverage_sql, coverage_dataset = portable_dataset_sql(coverage_dataset)
-    operating_points_by_key = {
-        (row["system"], row["profile"], row["limit"]): row
-        for row in operating_point_dataset
-    }
-    filter_overhead_by_key = {
-        (row["system"], row["profile"], row["limit"]): row
-        for row in filter_overhead_dataset
-    }
-    astra_recall_k10 = operating_points_by_key[("Astra DB", "Managed ANN", 10)][
-        "recall"
+    operating_points_by_key = {(row["system"], row["profile"], row["limit"]): row for row in operating_point_dataset}
+    filter_overhead_by_key = {(row["system"], row["profile"], row["limit"]): row for row in filter_overhead_dataset}
+    astra_recall_k10 = operating_points_by_key[("Astra DB", "Managed ANN", 10)]["recall"]
+    astra_recall_k100 = operating_points_by_key[("Astra DB", "Managed ANN", 100)]["recall"]
+    mongo_scalar_recall_k10 = operating_points_by_key[("MongoDB", "Scalar quantization", 10)]["recall"]
+    mongo_binary_recall_k10 = operating_points_by_key[("MongoDB", "Binary quantization", 10)]["recall"]
+    mongo_scalar_recall_k100 = operating_points_by_key[("MongoDB", "Scalar quantization", 100)]["recall"]
+    mongo_binary_recall_k100 = operating_points_by_key[("MongoDB", "Binary quantization", 100)]["recall"]
+    astra_latency_k10 = operating_points_by_key[("Astra DB", "Managed ANN", 10)]["latency_ms"]
+    astra_latency_k100 = operating_points_by_key[("Astra DB", "Managed ANN", 100)]["latency_ms"]
+    mongo_scalar_latency_k10 = operating_points_by_key[("MongoDB", "Scalar quantization", 10)]["latency_ms"]
+    mongo_scalar_latency_k100 = operating_points_by_key[("MongoDB", "Scalar quantization", 100)]["latency_ms"]
+    astra_filter_ratio_k10 = filter_overhead_by_key[("Astra DB", "Managed ANN", 10)]["latency_multiplier"]
+    astra_filter_ratio_k100 = filter_overhead_by_key[("Astra DB", "Managed ANN", 100)]["latency_multiplier"]
+    mongo_scalar_filter_ratio_k10 = filter_overhead_by_key[("MongoDB", "Scalar quantization", 10)]["latency_multiplier"]
+    mongo_scalar_filter_ratio_k100 = filter_overhead_by_key[("MongoDB", "Scalar quantization", 100)][
+        "latency_multiplier"
     ]
-    mongo_scalar_recall_k10 = operating_points_by_key[
-        ("MongoDB", "Scalar quantization", 10)
-    ]["recall"]
-    mongo_binary_recall_k10 = operating_points_by_key[
-        ("MongoDB", "Binary quantization", 10)
-    ]["recall"]
-    astra_latency_k10 = operating_points_by_key[("Astra DB", "Managed ANN", 10)][
-        "latency_ms"
-    ]
-    astra_latency_k100 = operating_points_by_key[
-        ("Astra DB", "Managed ANN", 100)
-    ]["latency_ms"]
-    astra_filter_ratio_k10 = filter_overhead_by_key[
-        ("Astra DB", "Managed ANN", 10)
-    ]["latency_multiplier"]
-    astra_filter_ratio_k100 = filter_overhead_by_key[
-        ("Astra DB", "Managed ANN", 100)
-    ]["latency_multiplier"]
-    mongo_scalar_filter_ratio_k10 = filter_overhead_by_key[
-        ("MongoDB", "Scalar quantization", 10)
-    ]["latency_multiplier"]
-    mongo_scalar_filter_ratio_k100 = filter_overhead_by_key[
-        ("MongoDB", "Scalar quantization", 100)
-    ]["latency_multiplier"]
     astra_qps_k100_c100 = next(
         row["qps"]
         for row in throughput_comparison_dataset
-        if row["system"] == "Astra DB"
-        and row["limit"] == 100
-        and row["requested_concurrency"] == 100
+        if row["system"] == "Astra DB" and row["limit"] == 100 and row["requested_concurrency"] == 100
     )
     sources = [
         {
             "id": "pilot_results",
             "label": "Astra DB pilot scenario summary (generated CSV)",
-            "path": "experiments/astra_vs_mongodb/results/pilot/summary.csv",
+            "path": f"{metadata['result_path']}/summary.csv",
         },
         {
             "id": "run_metadata",
             "label": "Astra DB pilot run metadata",
-            "path": "experiments/astra_vs_mongodb/results/pilot/metadata.json",
+            "path": f"{metadata['result_path']}/metadata.json",
         },
         {
             "id": "experiment_method",
@@ -2250,10 +2195,7 @@ def build_portable_report_artifact(
         {
             "id": "mongodb_estimates",
             "label": "Digitized MongoDB published-chart reference values",
-            "path": (
-                "experiments/astra_vs_mongodb/reference/"
-                "mongodb_published_estimates.csv"
-            ),
+            "path": ("experiments/astra_vs_mongodb/reference/mongodb_published_estimates.csv"),
         },
         {
             "id": "mongodb_estimate_method",
@@ -2402,6 +2344,16 @@ def build_portable_report_artifact(
             "label": "MongoDB benchmark reproduction source",
             "href": f"{MONGODB_SOURCE_URL}/tree/{MONGODB_SOURCE_COMMIT}",
         },
+        {
+            "id": "astra_vector_search",
+            "label": "Astra DB vector search documentation",
+            "href": ASTRA_VECTOR_SEARCH_URL,
+        },
+        {
+            "id": "astra_limit_accuracy",
+            "label": "Astra DB result-limit and vector-search accuracy documentation",
+            "href": ASTRA_FIND_ROWS_URL,
+        },
     ]
     title = "Astra DB vs MongoDB Vector Search Benchmark"
     manifest = {
@@ -2430,8 +2382,7 @@ def build_portable_report_artifact(
             {
                 "id": "latency_card",
                 "description": (
-                    f"{astra_placement.title()} serial client latency; "
-                    "the 50K pilot is not a production-scale claim."
+                    f"{astra_placement.title()} serial client latency; the 50K pilot is not a production-scale claim."
                 ),
                 "dataset": "headline",
                 "sourceId": "headline_sql",
@@ -2668,10 +2619,11 @@ def build_portable_report_artifact(
                     f"for `k={best_serial['limit']}`. The highest scenario-level median throughput was "
                     f"**{best_qps['qps']:.1f} queries/s** at effective concurrency "
                     f"**{best_qps['effective_concurrency']}**. The most favorable direct reference signal is "
-                    f"filter overhead: Astra's {metadata['filter_percent']}% filter added about **"
+                    f"filter behavior: Astra's filtered/unfiltered latency ratio was **"
                     f"{astra_filter_ratio_k10:.2f}x** "
-                    "latency at `k=10`, below both digitized MongoDB reference profiles. This is a "
-                    f"**{status}**, not a same-region 15.3M-vector head-to-head claim."
+                    "at `k=10`, below both digitized MongoDB reference profiles. "
+                    f"{technical_overfetch_summary}This is a "
+                    f"**{status}**, not a matched-scale 15.3M-vector head-to-head claim."
                 ),
             },
             {
@@ -2699,14 +2651,16 @@ def build_portable_report_artifact(
                 "type": "markdown",
                 "sourceId": "operating_points_sql",
                 "body": (
-                    "## Astra quality was competitive at the selected operating points\n\n"
+                    "## Astra recall met or exceeded the digitized MongoDB operating points\n\n"
                     "At `k=10`, Astra measured **"
                     f"{astra_recall_k10:.1%}** "
                     "recall versus approximately **"
                     f"{mongo_scalar_recall_k10:.1%}** "
                     "for MongoDB scalar and **"
-                    f"{mongo_binary_recall_k10:.1%}** "
-                    "for MongoDB binary. MongoDB scalar led at `k=100`; the comparison is directional "
+                    f"{mongo_binary_recall_k10:.1%}** for MongoDB binary. At `k=100`, Astra measured **"
+                    f"{astra_recall_k100:.1%}** versus approximately **"
+                    f"{mongo_scalar_recall_k100:.1%}** and **{mongo_binary_recall_k100:.1%}**. "
+                    "The comparison is directional "
                     "because corpus scale and placement differ."
                 ),
             },
@@ -2716,12 +2670,13 @@ def build_portable_report_artifact(
                 "type": "markdown",
                 "sourceId": "operating_points_sql",
                 "body": (
-                    "## MongoDB scalar showed lower chart-reported latency\n\n"
+                    "## Latency was mixed: MongoDB led k=10; Astra led k=100\n\n"
                     "Astra's unfiltered p50 was **"
                     f"{astra_latency_k10:.1f} ms** "
                     "at `k=10` and **"
-                    f"{astra_latency_k100:.1f} ms** "
-                    "at `k=100`. MongoDB scalar's digitized chart points were lower. Astra's client was "
+                    f"{astra_latency_k100:.1f} ms** at `k=100`. MongoDB scalar's digitized values were **"
+                    f"{mongo_scalar_latency_k10:.1f} ms** and **{mongo_scalar_latency_k100:.1f} ms**, "
+                    "respectively. Astra's client was "
                     f"{astra_placement}, while MongoDB used same-region EC2; "
                     "the MongoDB chart also does not "
                     "identify whether its latency statistic is p50."
@@ -2733,7 +2688,7 @@ def build_portable_report_artifact(
                 "type": "markdown",
                 "sourceId": "filter_overhead_sql",
                 "body": (
-                    "## Astra added less latency for the 3% filter in this pilot\n\n"
+                    "## Astra's filtered queries were faster in this pilot\n\n"
                     "Filtered versus unfiltered latency was **"
                     f"{astra_filter_ratio_k10:.2f}x** "
                     "at `k=10` and **"
@@ -2757,7 +2712,7 @@ def build_portable_report_artifact(
                 "type": "markdown",
                 "sourceId": "throughput_comparison_sql",
                 "body": (
-                    "## MongoDB scalar led k=10 throughput; Astra was near scalar at k=100\n\n"
+                    "## MongoDB scalar led k=10 throughput; Astra led at k=100\n\n"
                     "MongoDB scalar's published-chart estimate reached roughly **679 QPS** at "
                     "`k=10`, concurrency 100. At `k=100`, concurrency 100, Astra measured about **"
                     f"{astra_qps_k100_c100:.1f} QPS** "
@@ -2813,8 +2768,7 @@ def build_portable_report_artifact(
                     "- The public corpus is OpenAI-generated 1536d; its exact OpenAI model revision is undocumented.\n"
                     "- MongoDB values are rounded chart estimates, not raw observations; the latency chart does "
                     "not name its aggregation statistic.\n"
-                    "- An early filtered pass matured from roughly 78% to 99% recall, so the final harness gates on "
-                    "filtered-result stability before timing."
+                    f"{cql_limit_note}"
                 ),
             },
             {
@@ -2822,11 +2776,11 @@ def build_portable_report_artifact(
                 "type": "markdown",
                 "body": (
                     "## Defensible marketing language\n\n"
-                    "- Astra delivered measured ANN recall and latency without application-side candidate tuning.\n"
+                    f"{marketing_quality_claim}"
                     f"- The same {resource_noun} supported selective metadata filtering and vector search "
                     "in one request.\n"
-                    "- In this pilot/reference comparison, Astra's 3% selective filter added materially less "
-                    "latency than the digitized MongoDB scalar operating points.\n"
+                    "- In this pilot/reference comparison, Astra's filtered p50 was lower than unfiltered "
+                    "at both `k` values, while the digitized MongoDB scalar points showed higher filtered latency.\n"
                     "- The pilot is reproducible from public vectors, fixed hashes, raw observations, and independent "
                     "ground truth.\n\n"
                     "**Do not generalize the filter result into an overall faster-or-cheaper claim.** That requires "

@@ -13,6 +13,15 @@ venv/
 logs/
 vectordb_bench/results/cloudleaderboard/
 
+# Local/internal benchmark evidence (the GitHub fork is public)
+/.Codex/
+/artifacts/
+/experiments/astra_cql_v2/
+/tests/test_astra_cql_v2_*.py
+/vectordb_bench/results/AstraDB-CQL-SAI/
+/vectordb_bench/results/*/result_20260730_*.json
+/vectordb_bench/results/*/result_20260731_*.json
+
 # Worktrees
 .worktrees/
 

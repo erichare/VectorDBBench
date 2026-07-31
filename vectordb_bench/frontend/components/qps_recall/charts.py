@@ -6,7 +6,7 @@ from vectordb_bench.frontend.config.styles import *
 import plotly.express as px
 import pandas as pd
 import plotly.graph_objects as go
-import matplotlib.pyplot as plt
+import matplotlib as mpl
 
 
 def drawCharts(st, allData, caseNames: list[str]):
@@ -69,7 +69,7 @@ def drawlinechart(st, data: list[object], metric, key: str):
     new_data, new_remain_data = drawBestperformance(data, y, group)
     unique_db_names = list(set(item["db_name"] for item in new_data + new_remain_data))
 
-    colors = plt.cm.get_cmap("tab10", len(unique_db_names))
+    colors = mpl.colormaps.get_cmap("tab10").resampled(len(unique_db_names))
 
     color_map = {
         db: f"rgb({int(colors(i)[0] * 255)}, {int(colors(i)[1] * 255)}, {int(colors(i)[2] * 255)})"

@@ -21,12 +21,10 @@ log = logging.getLogger(__name__)
 ASTRA_CQL_READINESS_POLL_SECONDS = 1.0
 ASTRA_CQL_REQUIRED_INDEXED_COLUMNS = frozenset({"embedding", "meta", "label", "tenant"})
 _SYSTEM_COLUMNS_QUERY = (
-    "SELECT column_name, type FROM system_schema.columns "
-    "WHERE keyspace_name = %s AND table_name = %s"
+    "SELECT column_name, type FROM system_schema.columns WHERE keyspace_name = %s AND table_name = %s"
 )
 _SYSTEM_INDEXES_QUERY = (
-    "SELECT index_name, kind, options FROM system_schema.indexes "
-    "WHERE keyspace_name = %s AND table_name = %s"
+    "SELECT index_name, kind, options FROM system_schema.indexes WHERE keyspace_name = %s AND table_name = %s"
 )
 
 
@@ -65,6 +63,7 @@ class AstraDBCQL(VectorDB):
             msg = f"Astra DB CQL requires AstraDBCQLIndexConfig, got {type(self.case_config).__name__}"
             raise TypeError(msg)
         self.metric = self.case_config.cql_metric
+        self.ann_overfetch_multiplier = self.case_config.ann_overfetch_multiplier
         self.with_scalar_labels = with_scalar_labels
         self.multitenant_tenant_labels: list[str] = kwargs.get("multitenant_tenant_labels", [])
 
@@ -459,12 +458,16 @@ class AstraDBCQL(VectorDB):
         payload_profile: PayloadProfile = PayloadProfile.IDS_ONLY,
         tenant: str | None = None,
     ) -> list[int]:
+        if not 1 <= int(k) <= 1_000:
+            msg = "Astra DB CQL search k must be between 1 and 1000"
+            raise ValueError(msg)
         parameters: list[Any] = []
         if self._filter_type != FilterOp.NonFilter:
             parameters.append(self._filter_value)
         if tenant is not None:
             parameters.append(tenant)
-        parameters.extend([self._plain_vector(query), int(k)])
+        server_limit = min(int(k) * self.ann_overfetch_multiplier, 1_000)
+        parameters.extend([self._plain_vector(query), server_limit])
         request_timeout = (
             self._request_timeout_seconds if timeout is None else min(self._request_timeout_seconds, timeout)
         )
@@ -473,7 +476,7 @@ class AstraDBCQL(VectorDB):
             tuple(parameters),
             timeout=request_timeout,
         )
-        return [int(self._row_value(row, self._id_field)) for row in rows]
+        return [int(self._row_value(row, self._id_field)) for row in rows][:k]
 
     def record_completed_insert_count(self, count: int) -> None:
         self._completed_insert_count = int(count)
