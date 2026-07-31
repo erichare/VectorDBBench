@@ -359,8 +359,8 @@ def test_cql_readiness_uses_completed_count_and_bounded_vector_probes(monkeypatc
     def execute_handler(query, parameters):
         if query.endswith("FROM default_keyspace.vdbbench_test LIMIT 3"):
             return probes
-        if "ORDER BY embedding ANN OF %s LIMIT 10" in query:
-            return [SimpleNamespace(id=int(parameters[0][0]))]
+        if "WHERE id = %s ORDER BY embedding ANN OF %s LIMIT 1" in query:
+            return [SimpleNamespace(id=int(parameters[0]))]
         return None
 
     session.execute_handler = execute_handler
@@ -370,12 +370,20 @@ def test_cql_readiness_uses_completed_count_and_bounded_vector_probes(monkeypatc
     assert status["fully_searchable"] is True
     assert status["fully_indexed"] is True
     assert status["additional_parameters"] == {
-        "readiness_basis": "completed_insert_count_and_bounded_cql_vector_probes",
+        "readiness_basis": "completed_insert_count_and_bounded_pk_cql_vector_probes",
         "probe_count": 3,
         "estimated_document_count": None,
         "observed_inserted_count": 3,
         "indexed_status_inferred": True,
     }
+    readiness_queries = [
+        call
+        for call in session.execute_calls
+        if isinstance(call[0], str) and "ORDER BY embedding ANN OF %s" in call[0]
+    ]
+    assert len(readiness_queries) == 3
+    assert all("WHERE id = %s" in query for query, _parameters, _timeout in readiness_queries)
+    assert [parameters[0] for _query, parameters, _timeout in readiness_queries] == [1, 2, 3]
 
 
 def test_cql_capabilities_registry_and_visual_identity():
