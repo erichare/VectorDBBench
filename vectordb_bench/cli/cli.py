@@ -462,6 +462,15 @@ class CommonTypedDict(TypedDict):
             help="Cooldown in seconds between concurrent and serial search phases",
         ),
     ]
+    serial_query_count: Annotated[
+        int | None,
+        click.option(
+            "--serial-query-count",
+            type=click.IntRange(min=1),
+            default=None,
+            help="Limit serial search to the first N queries (default: use every query)",
+        ),
+    ]
     custom_case_name: Annotated[
         str,
         click.option(
@@ -885,6 +894,7 @@ def run(
                 num_concurrency=[int(s) for s in parameters["num_concurrency"]],
                 concurrency_timeout=parameters["concurrency_timeout"],
                 serial_cooldown=parameters["serial_cooldown"],
+                serial_query_count=parameters["serial_query_count"],
             ),
             custom_case=get_custom_case_config(parameters),
         ),

@@ -6,6 +6,7 @@ from enum import Enum, StrEnum
 from typing import Any, ClassVar, Self
 
 import ujson
+from pydantic import Field
 
 from vectordb_bench.backend.cases import type2case
 from vectordb_bench.backend.dataset import DatasetWithSizeMap
@@ -205,6 +206,7 @@ class ConcurrencySearchConfig(BaseModel):
     concurrency_duration: int = config.CONCURRENCY_DURATION
     concurrency_timeout: int = config.CONCURRENCY_TIMEOUT
     serial_cooldown: float = config.SERIAL_COOLDOWN
+    serial_query_count: int | None = Field(default=None, gt=0)
 
 
 class CaseConfig(BaseModel):

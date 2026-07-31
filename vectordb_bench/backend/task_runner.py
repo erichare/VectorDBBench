@@ -5,6 +5,7 @@ import re
 import time
 import traceback
 from enum import Enum, auto
+from typing import Any
 
 import numpy as np
 from pydantic import PrivateAttr
@@ -599,6 +600,13 @@ class CaseRunner(BaseModel):
             return self._init_fts_search_runner()
         return self._init_search_runner()
 
+    def _bounded_serial_data(self, test_data: Any, ground_truth: Any) -> tuple[Any, Any]:
+        query_count = self.config.case_config.concurrency_search_config.serial_query_count
+        if query_count is None:
+            return test_data, ground_truth
+        bounded_ground_truth = None if ground_truth is None else ground_truth[:query_count]
+        return test_data[:query_count], bounded_ground_truth
+
     def _init_search_runner(self):
         if self.normalize:
             test_emb = np.stack(self.ca.dataset.test_data)
@@ -612,10 +620,11 @@ class CaseRunner(BaseModel):
         gt_df = self.ca.dataset.gt_data if measure_recall else None
 
         if TaskStage.SEARCH_SERIAL in self.config.stages:
+            serial_test_emb, serial_gt_df = self._bounded_serial_data(self.test_emb, gt_df)
             self.serial_search_runner = SerialSearchRunner(
                 db=self.db,
-                test_data=self.test_emb,
-                ground_truth=gt_df,
+                test_data=serial_test_emb,
+                ground_truth=serial_gt_df,
                 filters=self.ca.filters,
                 k=self.config.case_config.k,
                 payload_profile=self.ca.payload_profile,
@@ -653,10 +662,11 @@ class CaseRunner(BaseModel):
         self.test_texts = test_texts
 
         if TaskStage.SEARCH_SERIAL in self.config.stages:
+            serial_test_texts, serial_ground_truth = self._bounded_serial_data(test_texts, ground_truth)
             self.serial_search_runner = SerialSearchRunner(
                 db=self.db,
-                test_data=test_texts,
-                ground_truth=ground_truth,
+                test_data=serial_test_texts,
+                ground_truth=serial_ground_truth,
                 filters=self.ca.filters,
                 k=self.config.case_config.k,
                 payload_profile=self.ca.payload_profile,
