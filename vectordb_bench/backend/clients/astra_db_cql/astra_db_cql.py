@@ -494,7 +494,7 @@ class AstraDBCQL(VectorDB):
             "fully_searchable": ready,
             "fully_indexed": ready,
             "additional_parameters": {
-                "readiness_basis": "completed_insert_count_and_bounded_cql_vector_probes",
+                "readiness_basis": "completed_insert_count_and_bounded_pk_cql_vector_probes",
                 "probe_count": len(probes),
                 "estimated_document_count": None,
                 "observed_inserted_count": observed_count,
@@ -524,19 +524,20 @@ class AstraDBCQL(VectorDB):
         ]
 
     def _probe_is_searchable(self, probe: dict) -> bool:
+        expected_id = int(probe[self._id_field])
         try:
             rows = self._require_session().execute(
                 (
                     f"SELECT {self._id_field} FROM {self._qualified_table} "
-                    f"ORDER BY {self._vector_field} ANN OF %s LIMIT 10"
+                    f"WHERE {self._id_field} = %s "
+                    f"ORDER BY {self._vector_field} ANN OF %s LIMIT 1"
                 ),
-                (probe[self._vector_field],),
+                (expected_id, probe[self._vector_field]),
                 timeout=self._request_timeout_seconds,
             )
         except Exception as exc:
             log.debug(f"Astra DB CQL readiness vector probe failed: {exc}")
             return False
-        expected_id = int(probe[self._id_field])
         return any(int(self._row_value(row, self._id_field)) == expected_id for row in rows)
 
     def optimize(self, data_size: int | None = None):
