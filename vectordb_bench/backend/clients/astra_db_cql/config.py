@@ -1,11 +1,11 @@
 import pathlib
 import re
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_serializer, field_validator
 
 from ..api import DBCaseConfig, DBConfig, MetricType
 
-_CQL_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,47}$")
+_CQL_IDENTIFIER_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
 _CQL_METRIC_MAP = {
     MetricType.COSINE: "COSINE",
     MetricType.L2: "EUCLIDEAN",
@@ -29,7 +29,8 @@ class AstraDBCQLConfig(DBConfig):
         if not _CQL_IDENTIFIER_PATTERN.fullmatch(value):
             msg = (
                 "Astra DB CQL keyspace and table names must be 1-48 characters, "
-                "start with a letter, and contain only letters, numbers, or underscores"
+                "start with a lowercase letter, and contain only lowercase letters, "
+                "numbers, or underscores"
             )
             raise ValueError(msg)
         return value
@@ -41,6 +42,10 @@ class AstraDBCQLConfig(DBConfig):
             msg = "Astra DB secure connect bundle must be a .zip archive"
             raise ValueError(msg)
         return value
+
+    @field_serializer("secure_connect_bundle", when_used="json")
+    def redact_secure_connect_bundle(self, _value: pathlib.Path) -> str:
+        return "**********"
 
     def to_dict(self) -> dict:
         return {
@@ -56,6 +61,7 @@ class AstraDBCQLConfig(DBConfig):
 
 class AstraDBCQLIndexConfig(BaseModel, DBCaseConfig):
     metric_type: MetricType | None = None
+    ann_overfetch_multiplier: int = Field(default=1, ge=1)
 
     @property
     def cql_metric(self) -> str:
@@ -70,4 +76,4 @@ class AstraDBCQLIndexConfig(BaseModel, DBCaseConfig):
         return {"similarity_function": self.cql_metric}
 
     def search_param(self) -> dict:
-        return {}
+        return {"ann_overfetch_multiplier": self.ann_overfetch_multiplier}

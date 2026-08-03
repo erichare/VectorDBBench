@@ -11,11 +11,23 @@ from ..api import MetricType
 class AstraDBTypedDict(TypedDict):
     api_endpoint: Annotated[
         str,
-        click.option("--api-endpoint", type=str, help="Astra DB Data API endpoint", required=True),
+        click.option(
+            "--api-endpoint",
+            type=str,
+            help="Astra DB Data API endpoint",
+            required=True,
+            envvar="ASTRA_DB_API_ENDPOINT",
+        ),
     ]
     token: Annotated[
         str,
-        click.option("--token", type=str, help="Astra DB application token", required=True),
+        click.option(
+            "--token",
+            type=str,
+            help="Astra DB application token",
+            required=True,
+            envvar="ASTRA_DB_APPLICATION_TOKEN",
+        ),
     ]
     keyspace: Annotated[
         str,

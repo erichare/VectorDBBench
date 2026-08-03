@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from ..api import DBCaseConfig, DBConfig, MetricType
 
-_COLLECTION_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{1,48}$")
+_COLLECTION_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,47}$")
 _METRIC_MAP = {
     MetricType.COSINE: "cosine",
     MetricType.L2: "euclidean",
@@ -26,7 +26,10 @@ class AstraDBConfig(DBConfig):
     @classmethod
     def validate_collection_name(cls, value: str) -> str:
         if not _COLLECTION_NAME_PATTERN.fullmatch(value):
-            msg = "Astra DB collection names must be 1-48 characters containing only letters, numbers, or underscores"
+            msg = (
+                "Astra DB collection names must be 1-48 characters, start with a letter, "
+                "and contain only letters, numbers, or underscores"
+            )
             raise ValueError(msg)
         return value
 

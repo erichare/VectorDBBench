@@ -16,11 +16,18 @@ class AstraDBCQLTypedDict(TypedDict):
             type=click.Path(exists=True, dir_okay=False, readable=True, path_type=str),
             help="Astra DB Secure Connect Bundle zip",
             required=True,
+            envvar="ASTRA_DB_CQL_SECURE_CONNECT_BUNDLE",
         ),
     ]
     token: Annotated[
         str,
-        click.option("--token", type=str, help="Astra DB application token", required=True),
+        click.option(
+            "--token",
+            type=str,
+            help="Astra DB application token",
+            required=True,
+            envvar="ASTRA_DB_APPLICATION_TOKEN",
+        ),
     ]
     keyspace: Annotated[
         str,
@@ -41,6 +48,21 @@ class AstraDBCQLTypedDict(TypedDict):
     request_timeout_ms: Annotated[
         int,
         click.option("--request-timeout-ms", type=int, default=30_000, show_default=True),
+    ]
+    ann_overfetch_multiplier: Annotated[
+        int,
+        click.option(
+            "--ann-overfetch-multiplier",
+            type=click.IntRange(min=1),
+            default=1,
+            show_default=True,
+            help=" ".join(
+                (
+                    "Multiply the server ANN LIMIT, capped at 1000, then return only",
+                    "the requested K IDs",
+                )
+            ),
+        ),
     ]
 
 
@@ -65,6 +87,9 @@ def AstraDBCQL(**parameters: Unpack[AstraDBCQLCommandTypedDict]):
             connect_timeout_ms=parameters["connect_timeout_ms"],
             request_timeout_ms=parameters["request_timeout_ms"],
         ),
-        db_case_config=AstraDBCQLIndexConfig(metric_type=MetricType.COSINE),
+        db_case_config=AstraDBCQLIndexConfig(
+            metric_type=MetricType.COSINE,
+            ann_overfetch_multiplier=parameters["ann_overfetch_multiplier"],
+        ),
         **parameters,
     )

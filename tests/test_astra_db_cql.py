@@ -111,6 +111,7 @@ def make_cql(
     drop_old=True,
     metric_type=MetricType.COSINE,
     dimension=3,
+    ann_overfetch_multiplier=1,
 ):
     bundle = tmp_path / "secure-connect-test.zip"
     bundle.write_bytes(b"test")
@@ -135,7 +136,10 @@ def make_cql(
             "connect_timeout_ms": 1234,
             "request_timeout_ms": 5678,
         },
-        db_case_config=AstraDBCQLIndexConfig(metric_type=metric_type),
+        db_case_config=AstraDBCQLIndexConfig(
+            metric_type=metric_type,
+            ann_overfetch_multiplier=ann_overfetch_multiplier,
+        ),
         collection_name="ignored_collection_name",
         drop_old=drop_old,
     )
@@ -175,13 +179,34 @@ def test_cql_connection_config_serializes_secret_and_bundle_path(tmp_path):
     assert config.to_dict()["token"] == "top-secret"
     assert config.to_dict()["secure_connect_bundle"] == str(bundle)
     assert config.model_dump(mode="json")["token"] == "**********"
+    assert config.model_dump(mode="json")["secure_connect_bundle"] == "**********"
     assert BenchmarkTestResult._redact_sensitive_fields({"token": "top-secret"}) == {"token": "**********"}
+
+
+@pytest.mark.parametrize("value", [0, -1, 1.5])
+def test_cql_index_config_rejects_invalid_ann_overfetch_multiplier(value):
+    with pytest.raises(ValidationError):
+        AstraDBCQLIndexConfig(
+            metric_type=MetricType.COSINE,
+            ann_overfetch_multiplier=value,
+        )
+
+
+def test_cql_index_config_records_ann_overfetch_multiplier():
+    config = AstraDBCQLIndexConfig(
+        metric_type=MetricType.COSINE,
+        ann_overfetch_multiplier=4,
+    )
+
+    assert config.search_param() == {"ann_overfetch_multiplier": 4}
+    assert config.model_dump(mode="json")["ann_overfetch_multiplier"] == 4
 
 
 @pytest.mark.parametrize(
     ("field", "value"),
     [
         ("keyspace", "not-valid"),
+        ("table_name", "MixedCase"),
         ("table_name", "1starts_with_number"),
         ("table_name", "a" * 49),
     ],
@@ -218,6 +243,24 @@ def test_cql_drop_old_drops_and_recreates_table_and_sai(monkeypatch, tmp_path):
     assert sum("USING 'StorageAttachedIndex'" in query for query in queries) == 4
     assert db.session is None
     assert clusters[0].shutdown_count == 1
+
+
+def test_cql_init_cleans_up_when_prepare_fails(monkeypatch, tmp_path):
+    db, session, clusters = make_cql(monkeypatch, tmp_path)
+
+    def fail_prepare(_query):
+        raise RuntimeError("prepare failed")
+
+    monkeypatch.setattr(session, "prepare", fail_prepare)
+
+    with pytest.raises(RuntimeError, match="prepare failed"), db.init():
+        pass
+
+    assert clusters[-1].shutdown_count == 1
+    assert db.cluster is None
+    assert db.session is None
+    assert db._insert_statement is None
+    assert db._search_statements == {}
 
 
 def test_cql_reuse_validates_compatible_table(monkeypatch, tmp_path):
@@ -346,6 +389,55 @@ def test_cql_filters_tenant_projections_and_ranked_ids(monkeypatch, tmp_path):
     )
 
 
+@pytest.mark.parametrize(("k", "expected_limit"), [(3, 12), (300, 1000)])
+def test_cql_ann_overfetch_is_bounded_and_results_are_truncated(
+    monkeypatch,
+    tmp_path,
+    k,
+    expected_limit,
+):
+    db, session, _clusters = make_cql(
+        monkeypatch,
+        tmp_path,
+        ann_overfetch_multiplier=4,
+    )
+    db.session = session
+    session.search_rows = [SimpleNamespace(id=i) for i in range(1200)]
+
+    ids = db.search_embedding([1.0, 0.0, 0.0], k=k)
+
+    assert session.execute_calls[-1][1][-1] == expected_limit
+    assert ids == list(range(k))
+
+
+@pytest.mark.parametrize("k", [0, -1, 1001])
+def test_cql_search_rejects_unsupported_k(monkeypatch, tmp_path, k):
+    db, session, _clusters = make_cql(
+        monkeypatch,
+        tmp_path,
+        ann_overfetch_multiplier=4,
+    )
+    db.session = session
+
+    with pytest.raises(ValueError, match="between 1 and 1000"):
+        db.search_embedding([1.0, 0.0, 0.0], k=k)
+
+
+def test_cql_optimize_seeds_completed_count_for_streaming_copy(monkeypatch, tmp_path):
+    db, _session, _clusters = make_cql(monkeypatch, tmp_path)
+    observed = []
+
+    def poll_insert_readiness(expected_count):
+        observed.append((expected_count, db._completed_insert_count))
+        return {"fully_searchable": True}
+
+    monkeypatch.setattr(db, "poll_insert_readiness", poll_insert_readiness)
+
+    db.optimize(321)
+
+    assert observed == [(321, 321)]
+
+
 def test_cql_readiness_uses_completed_count_and_bounded_vector_probes(monkeypatch, tmp_path):
     db, session, _clusters = make_cql(monkeypatch, tmp_path)
     db.session = session
@@ -377,9 +469,7 @@ def test_cql_readiness_uses_completed_count_and_bounded_vector_probes(monkeypatc
         "indexed_status_inferred": True,
     }
     readiness_queries = [
-        call
-        for call in session.execute_calls
-        if isinstance(call[0], str) and "ORDER BY embedding ANN OF %s" in call[0]
+        call for call in session.execute_calls if isinstance(call[0], str) and "ORDER BY embedding ANN OF %s" in call[0]
     ]
     assert len(readiness_queries) == 3
     assert all("WHERE id = %s" in query for query, _parameters, _timeout in readiness_queries)
@@ -422,21 +512,26 @@ def test_cql_cli_registration_defaults_and_zero_network_calls(monkeypatch, tmp_p
         cli,
         [
             "astradb-cql",
-            "--secure-connect-bundle",
-            str(bundle),
-            "--token",
-            "secret",
+            "--ann-overfetch-multiplier",
+            "4",
             "--dry-run",
         ],
+        env={
+            "ASTRA_DB_CQL_SECURE_CONNECT_BUNDLE": str(bundle),
+            "ASTRA_DB_APPLICATION_TOKEN": "secret",
+        },
     )
 
     assert result.exit_code == 0, result.output
     assert captured["db"] == DB.AstraDBCQL
     assert captured["db_config"].keyspace == "default_keyspace"
+    assert captured["db_config"].secure_connect_bundle == bundle
+    assert captured["db_config"].token.get_secret_value() == "secret"
     assert captured["db_config"].table_name == "vdbbench_test"
     assert captured["db_config"].insert_concurrency == 20
     assert captured["db_config"].connect_timeout_ms == 30_000
     assert captured["db_config"].request_timeout_ms == 30_000
+    assert captured["db_case_config"].ann_overfetch_multiplier == 4
     assert captured["db_case_config"].metric_type == MetricType.COSINE
 
 

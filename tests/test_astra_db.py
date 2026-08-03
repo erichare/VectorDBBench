@@ -203,12 +203,13 @@ def test_connection_config_serializes_runtime_secret_and_redacts_output():
     assert inputIsPassword("token") is True
 
 
-def test_connection_config_validates_collection_name():
+@pytest.mark.parametrize("collection_name", ["not-valid!", "1starts_with_number", "_starts_with_underscore"])
+def test_connection_config_validates_collection_name(collection_name):
     with pytest.raises(ValidationError, match="collection names"):
         AstraDBConfig(
             api_endpoint="https://example.apps.astra.datastax.com",
             token=SecretStr("secret"),
-            collection_name="not-valid!",
+            collection_name=collection_name,
         )
 
 
@@ -351,6 +352,18 @@ def test_filters_tenant_combination_and_payload_projections(monkeypatch):
     assert collection.find_calls[-1]["filter"] == {}
 
 
+@pytest.mark.parametrize("k", [0, -1, 1001])
+def test_astra_search_rejects_unsupported_k(monkeypatch, k):
+    collection = FakeCollection()
+    db = make_astra(monkeypatch, collection=collection)
+    db.collection = collection
+
+    with pytest.raises(ValueError, match="between 1 and 1000"):
+        db.search_embedding([1.0, 0.0, 0.0], k=k)
+
+    assert collection.find_calls == []
+
+
 def test_readiness_uses_insert_count_and_latest_worker_probes(monkeypatch):
     class ReadinessCollection(FakeCollection):
         def find(self, **kwargs):
@@ -385,6 +398,7 @@ def test_readiness_uses_insert_count_and_latest_worker_probes(monkeypatch):
 
 def test_optimize_reuses_readiness_poll_loop(monkeypatch):
     db = object.__new__(AstraDB)
+    db._completed_insert_count = 0
     statuses = iter(
         [
             {"fully_searchable": False},
@@ -392,12 +406,16 @@ def test_optimize_reuses_readiness_poll_loop(monkeypatch):
         ],
     )
     calls = []
-    monkeypatch.setattr(db, "poll_insert_readiness", lambda expected: calls.append(expected) or next(statuses))
+    monkeypatch.setattr(
+        db,
+        "poll_insert_readiness",
+        lambda expected: calls.append((expected, db._completed_insert_count)) or next(statuses),
+    )
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
 
     db.optimize(data_size=25)
 
-    assert calls == [25, 25]
+    assert calls == [(25, 25), (25, 25)]
 
 
 def test_astra_data_api_capabilities_and_leaderboard_display_identity():
@@ -435,7 +453,7 @@ def test_internal_result_is_exported_to_leaderboard_feed(monkeypatch, tmp_path):
             ),
         ],
     )
-    monkeypatch.setattr(getLeaderboardDataV2.benchmark_runner, "get_results", lambda: [result])
+    monkeypatch.setattr(getLeaderboardDataV2.BenchMarkRunner, "get_results", lambda: [result])
     monkeypatch.setattr(app_config, "RESULTS_LOCAL_DIR", tmp_path)
 
     getLeaderboardDataV2.main()
@@ -467,19 +485,18 @@ def test_astra_cli_registration_defaults_and_zero_network_calls(monkeypatch):
 
     result = CliRunner().invoke(
         cli,
-        [
-            "astradb",
-            "--api-endpoint",
-            "https://example.apps.astra.datastax.com",
-            "--token",
-            "secret",
-            "--dry-run",
-        ],
+        ["astradb", "--dry-run"],
+        env={
+            "ASTRA_DB_API_ENDPOINT": "https://example.apps.astra.datastax.com",
+            "ASTRA_DB_APPLICATION_TOKEN": "secret",
+        },
     )
 
     assert result.exit_code == 0, result.output
     assert captured["db"] == DB.AstraDB
     assert captured["db_config"].keyspace == "default_keyspace"
+    assert captured["db_config"].api_endpoint == "https://example.apps.astra.datastax.com"
+    assert captured["db_config"].token.get_secret_value() == "secret"
     assert captured["db_config"].collection_name == "vdbbench_test"
     assert captured["db_config"].insert_concurrency == 20
     assert captured["db_config"].request_timeout_ms == 30_000

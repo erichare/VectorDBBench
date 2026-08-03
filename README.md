@@ -131,16 +131,18 @@ Install the CQL client and provide the application token and Secure Connect Bund
 pip install 'vectordb-bench[astra-cql]'
 
 export ASTRA_DB_APPLICATION_TOKEN='AstraCS:...'
-export ASTRA_DB_SECURE_CONNECT_BUNDLE='/path/to/secure-connect-database.zip'
+export ASTRA_DB_CQL_SECURE_CONNECT_BUNDLE='/path/to/secure-connect-database.zip'
 
 vectordbbench astradb-cql \
-  --secure-connect-bundle "$ASTRA_DB_SECURE_CONNECT_BUNDLE" \
-  --token "$ASTRA_DB_APPLICATION_TOKEN" \
   --keyspace default_keyspace \
   --table-name vdbbench_test \
   --case-type Performance1536D50K \
   --note 'Astra DB Serverless; native CQL and SAI; caller-provided embeddings'
 ```
+
+The CLI reads the bundle and token from the exported environment variables, so
+they do not need to appear in process arguments. Keyspace and table identifiers
+must be lowercase because the generated CQL uses unquoted identifiers.
 
 `--drop-old` drops the named CQL table when it exists and recreates it with `id`, `meta`, `label`, `tenant`, and
 `embedding vector<float, D>` columns. It creates SAI indexes for the vector and three filter columns. Use a disposable
@@ -149,6 +151,8 @@ must already have the expected dimension, metric, column types, and SAI indexes.
 
 CQL inserts use prepared statements and bounded driver concurrency. Searches use prepared
 `ORDER BY embedding ANN OF ... LIMIT ...` statements and combine numeric, label, and tenant predicates through SAI.
+Use `--ann-overfetch-multiplier` to request a larger ANN candidate set (capped at
+1,000 rows) while returning only the requested `k` results.
 
 #### Data API collections
 
@@ -161,13 +165,14 @@ export ASTRA_DB_API_ENDPOINT='https://<database-id>-<region>.apps.astra.datastax
 export ASTRA_DB_APPLICATION_TOKEN='AstraCS:...'
 
 vectordbbench astradb \
-  --api-endpoint "$ASTRA_DB_API_ENDPOINT" \
-  --token "$ASTRA_DB_APPLICATION_TOKEN" \
   --keyspace default_keyspace \
   --collection-name vdbbench_test \
   --case-type Performance1536D50K \
   --note 'Astra DB Serverless; caller-provided embeddings'
 ```
+
+The CLI reads the endpoint and token from the exported environment variables;
+the corresponding options remain available when explicit overrides are needed.
 
 `--drop-old` drops the named collection when it exists, then recreates it with the dataset dimension and metric. Use a
 disposable benchmark collection name: this operation destroys that collection's existing documents. With
@@ -184,8 +189,6 @@ Cold-latency runs are search-only and require a preloaded collection:
 
 ```shell
 vectordbbench astradb \
-  --api-endpoint "$ASTRA_DB_API_ENDPOINT" \
-  --token "$ASTRA_DB_APPLICATION_TOKEN" \
   --collection-name vdbbench_test \
   --case-type CloudColdLatencyCase \
   --skip-drop-old --skip-load \
@@ -206,7 +209,7 @@ ASTRA_DB_APPLICATION_TOKEN="$ASTRA_DB_APPLICATION_TOKEN" \
 ASTRA_DB_KEYSPACE=default_keyspace \
 pytest -m integration tests/test_astra_db.py
 
-ASTRA_DB_CQL_SECURE_CONNECT_BUNDLE="$ASTRA_DB_SECURE_CONNECT_BUNDLE" \
+ASTRA_DB_CQL_SECURE_CONNECT_BUNDLE="$ASTRA_DB_CQL_SECURE_CONNECT_BUNDLE" \
 ASTRA_DB_APPLICATION_TOKEN="$ASTRA_DB_APPLICATION_TOKEN" \
 ASTRA_DB_KEYSPACE=default_keyspace \
 ASTRA_DB_CQL_SMOKE_TABLE=vdbbench_astra_cql_smoke \

@@ -367,6 +367,10 @@ class AstraDB(VectorDB):
         payload_profile: PayloadProfile = PayloadProfile.IDS_ONLY,
         tenant: str | None = None,
     ) -> list[int]:
+        requested_k = int(k)
+        if not 1 <= requested_k <= 1_000:
+            msg = "Astra DB Data API search k must be between 1 and 1000"
+            raise ValueError(msg)
         projection = {self._id_field: True}
         if payload_profile == PayloadProfile.SCALAR_LABEL:
             projection[self._label_field] = True
@@ -382,7 +386,7 @@ class AstraDB(VectorDB):
         results = self._require_collection().find(
             filter=self._search_filter(tenant),
             sort={self._vector_field: self._plain_vector(query)},
-            limit=k,
+            limit=requested_k,
             projection=projection,
             request_timeout_ms=request_timeout_ms,
         )
@@ -476,7 +480,8 @@ class AstraDB(VectorDB):
         return bool(results) and str(results[0][self._id_field]) == str(probe[self._id_field])
 
     def optimize(self, data_size: int | None = None):
-        expected_count = data_size or 0
+        expected_count = int(data_size or 0)
+        self.record_completed_insert_count(expected_count)
         while not self.poll_insert_readiness(expected_count)["fully_searchable"]:
             time.sleep(ASTRA_READINESS_POLL_SECONDS)
 

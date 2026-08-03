@@ -20,13 +20,17 @@ log = logging.getLogger(__name__)
 
 ASTRA_CQL_READINESS_POLL_SECONDS = 1.0
 ASTRA_CQL_REQUIRED_INDEXED_COLUMNS = frozenset({"embedding", "meta", "label", "tenant"})
-_SYSTEM_COLUMNS_QUERY = (
-    "SELECT column_name, type FROM system_schema.columns "
-    "WHERE keyspace_name = %s AND table_name = %s"
+_SYSTEM_COLUMNS_QUERY = " ".join(
+    (
+        "SELECT column_name, type FROM system_schema.columns",
+        "WHERE keyspace_name = %s AND table_name = %s",
+    )
 )
-_SYSTEM_INDEXES_QUERY = (
-    "SELECT index_name, kind, options FROM system_schema.indexes "
-    "WHERE keyspace_name = %s AND table_name = %s"
+_SYSTEM_INDEXES_QUERY = " ".join(
+    (
+        "SELECT index_name, kind, options FROM system_schema.indexes",
+        "WHERE keyspace_name = %s AND table_name = %s",
+    )
 )
 
 
@@ -65,6 +69,7 @@ class AstraDBCQL(VectorDB):
             msg = f"Astra DB CQL requires AstraDBCQLIndexConfig, got {type(self.case_config).__name__}"
             raise TypeError(msg)
         self.metric = self.case_config.cql_metric
+        self.ann_overfetch_multiplier = self.case_config.ann_overfetch_multiplier
         self.with_scalar_labels = with_scalar_labels
         self.multitenant_tenant_labels: list[str] = kwargs.get("multitenant_tenant_labels", [])
 
@@ -246,14 +251,14 @@ class AstraDBCQL(VectorDB):
     @contextmanager
     def init(self):
         self.cluster, self.session = self._open_connection()
-        self._insert_statement = self.session.prepare(
-            (
-                f"INSERT INTO {self._qualified_table} "
-                f"({self._id_field}, {self._meta_field}, {self._label_field}, "
-                f"{self._tenant_field}, {self._vector_field}) VALUES (?, ?, ?, ?, ?)"
-            ),
-        )
         try:
+            self._insert_statement = self.session.prepare(
+                (
+                    f"INSERT INTO {self._qualified_table} "
+                    f"({self._id_field}, {self._meta_field}, {self._label_field}, "
+                    f"{self._tenant_field}, {self._vector_field}) VALUES (?, ?, ?, ?, ?)"
+                ),
+            )
             yield
         finally:
             if self.cluster is not None:
@@ -459,12 +464,17 @@ class AstraDBCQL(VectorDB):
         payload_profile: PayloadProfile = PayloadProfile.IDS_ONLY,
         tenant: str | None = None,
     ) -> list[int]:
+        requested_k = int(k)
+        if not 1 <= requested_k <= 1_000:
+            msg = "Astra DB CQL search k must be between 1 and 1000"
+            raise ValueError(msg)
         parameters: list[Any] = []
         if self._filter_type != FilterOp.NonFilter:
             parameters.append(self._filter_value)
         if tenant is not None:
             parameters.append(tenant)
-        parameters.extend([self._plain_vector(query), int(k)])
+        server_limit = min(requested_k * self.ann_overfetch_multiplier, 1_000)
+        parameters.extend([self._plain_vector(query), server_limit])
         request_timeout = (
             self._request_timeout_seconds if timeout is None else min(self._request_timeout_seconds, timeout)
         )
@@ -473,7 +483,7 @@ class AstraDBCQL(VectorDB):
             tuple(parameters),
             timeout=request_timeout,
         )
-        return [int(self._row_value(row, self._id_field)) for row in rows]
+        return [int(self._row_value(row, self._id_field)) for row in rows][:requested_k]
 
     def record_completed_insert_count(self, count: int) -> None:
         self._completed_insert_count = int(count)
@@ -541,7 +551,8 @@ class AstraDBCQL(VectorDB):
         return any(int(self._row_value(row, self._id_field)) == expected_id for row in rows)
 
     def optimize(self, data_size: int | None = None):
-        expected_count = data_size or 0
+        expected_count = int(data_size or 0)
+        self.record_completed_insert_count(expected_count)
         while not self.poll_insert_readiness(expected_count)["fully_searchable"]:
             time.sleep(ASTRA_CQL_READINESS_POLL_SECONDS)
 
